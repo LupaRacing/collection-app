@@ -23,6 +23,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,7 +58,10 @@ fun DashboardScreen(vm: AppViewModel, onShowActivity: () -> Unit) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Avancement total", style = MaterialTheme.typography.titleMedium)
                     Text(percent(owned, total), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
@@ -91,6 +96,7 @@ fun DashboardScreen(vm: AppViewModel, onShowActivity: () -> Unit) {
                         ListItem(
                             headlineContent = { Text("${a.who} ${a.text}") },
                             supportingContent = { Text(formatDate(a.at)) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
                 }

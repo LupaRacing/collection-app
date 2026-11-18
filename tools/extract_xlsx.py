@@ -125,7 +125,9 @@ def main(xlsx, out):
         out_, r_ = [], 3
         while (r_, c0 + 1) in g and text(g[(r_, c0 + 1)]):
             n = num(g.get((r_, c0)))
-            b = {'id': f'{sid}_{n if n is not None else r_}', 'num': n,
+            # Les hors-séries n'ont pas de numéro : identifiant distinct pour ne pas
+            # entrer en collision avec un album numéroté.
+            b = {'id': f'{sid}_{n}' if n is not None else f'{sid}_hs{r_}', 'num': n,
                  'title': text(g.get((r_, c0 + 1))), 'year': num(g.get((r_, c0 + 2))),
                  'type': text(g.get((r_, c0 + 3)))}
             if 'hero' in cols: b['hero'] = text(g.get((r_, c0 + cols['hero'])))
@@ -139,6 +141,12 @@ def main(xlsx, out):
         return out_
     catalog['becassine'] = books(0, {'owned': 4, 'note': 5}, 'becassine')
     catalog['agatha'] = books(7, {'hero': 4, 'owned': 5, 'note': 6}, 'agatha')
+
+    for k in ('commemoratives', 'becassine', 'agatha'):
+        ids = [x['id'] for x in catalog[k]]
+        dups = sorted({i for i in ids if ids.count(i) > 1})
+        if dups:
+            sys.exit(f'Identifiants en double dans {k} : {dups}')
 
     for k, v in [('catalog.json', catalog), ('seed.json', state)]:
         with open(f'{out}/{k}', 'w', encoding='utf-8') as f:
