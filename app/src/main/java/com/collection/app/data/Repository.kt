@@ -1,0 +1,176 @@
+package com.collection.app.data
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+import java.util.Date
+
+/** Ce que le groupe possède pour un élément du catalogue. */
+data class ItemState(
+    val owned: Boolean = false,
+    val doubles: Long = 0,
+    val condition: String = "",
+    val value: String = "",
+    val note: String = "",
+    val by: String = "",
+    val at: Date? = null,
+)
+
+data class Activity(val id: String, val who: String, val text: String, val at: Date?)
+
+data class Member(val uid: String, val name: String)
+
+/**
+ * Structure Firestore :
+ *   collections/{code}                 nom, date de création
+ *   collections/{code}/state/{section} { items: { idÉlément: { owned, doubles, ... } } }
+ *   collections/{code}/members/{uid}   { name }
+ *   collections/{code}/activity/{id}   { who, text, at }
+ *
+ * Un seul document d'état par section : l'appli ne lit que 4 documents pour tout charger,
+ * ce qui reste très loin des quotas gratuits. Les écritures ne touchent qu'un champ
+ * (fusion), donc deux personnes qui cochent en même temps ne s'écrasent pas.
+ */
+class Repository {
+    private val db = FirebaseFirestore.getInstance()
+    private val auth = FirebaseAuth.getInstance()
+
+    private fun col(code: String) = db.collection("collections").document(code)
+
+    suspend fun ensureSignedIn(): String {
+        auth.currentUser?.let { return it.uid }
+        return auth.signInAnonymously().await().user!!.uid
+    }
+
+    /** Crée une collection pré-remplie avec l'état de l'Excel et renvoie son code. */
+    suspend fun createCollection(name: String, seed: Map<String, Map<String, Map<String, Any>>>): String {
+        val uid = ensureSignedIn()
+        var code: String
+        do {
+            code = randomCode()
+        } while (col(code).get(Source.SERVER).await().exists())
+
+        val ref = col(code)
+        val batch = db.batch()
+        batch.set(ref, mapOf("createdAt" to FieldValue.serverTimestamp(), "createdBy" to name))
+        Section.entries.forEach { section ->
+            batch.set(ref.collection("state").document(section.key), mapOf("items" to (seed[section.key] ?: emptyMap())))
+        }
+        batch.set(ref.collection("members").document(uid), mapOf("name" to name, "joinedAt" to FieldValue.serverTimestamp()))
+        batch.set(ref.collection("activity").document(), activityData(name, "a créé la collection"))
+        batch.commit().await()
+        return code
+    }
+
+    /** Rejoint une collection existante. Renvoie false si le code n'existe pas. */
+    suspend fun joinCollection(code: String, name: String): Boolean {
+        val uid = ensureSignedIn()
+        val ref = col(code)
+        if (!ref.get(Source.SERVER).await().exists()) return false
+        ref.collection("members").document(uid)
+            .set(mapOf("name" to name, "joinedAt" to FieldValue.serverTimestamp())).await()
+        ref.collection("activity").document().set(activityData(name, "a rejoint la collection"))
+        return true
+    }
+
+    fun stateFlow(code: String): Flow<Map<String, Map<String, ItemState>>> = callbackFlow {
+        val reg = col(code).collection("state").addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            val result = snap.documents.associate { doc ->
+                @Suppress("UNCHECKED_CAST")
+                val items = doc.get("items") as? Map<String, Any?> ?: emptyMap()
+                doc.id to items.mapNotNull { (id, raw) -> (raw as? Map<*, *>)?.let { id to parseItem(it) } }.toMap()
+            }
+            trySend(result)
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun activityFlow(code: String, limit: Long = 100): Flow<List<Activity>> = callbackFlow {
+        val reg = col(code).collection("activity")
+            .orderBy("at", Query.Direction.DESCENDING)
+            .limit(limit)
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                trySend(snap.documents.map {
+                    Activity(
+                        id = it.id,
+                        who = it.getString("who") ?: "",
+                        text = it.getString("text") ?: "",
+                        at = it.getTimestamp("at", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate(),
+                    )
+                })
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun membersFlow(code: String): Flow<List<Member>> = callbackFlow {
+        val reg = col(code).collection("members").addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            trySend(snap.documents.map { Member(it.id, it.getString("name") ?: "") }.sortedBy { it.name.lowercase() })
+        }
+        awaitClose { reg.remove() }
+    }
+
+    /**
+     * Coche ou décoche un élément. Les écritures ne sont pas attendues : hors ligne,
+     * Firestore les garde en file et les envoie au retour du réseau.
+     * Renvoie la référence de l'entrée d'activité créée, pour pouvoir l'annuler.
+     */
+    fun setOwned(code: String, section: Section, id: String, owned: Boolean, who: String, label: String?): DocumentReference? {
+        val fields = mutableMapOf<String, Any>("owned" to owned)
+        if (owned) {
+            fields["by"] = who
+            fields["at"] = FieldValue.serverTimestamp()
+        }
+        writeItem(code, section, id, fields)
+        if (label == null) return null
+        val act = col(code).collection("activity").document()
+        act.set(activityData(who, if (owned) "a ajouté $label" else "a retiré $label"))
+        return act
+    }
+
+    fun deleteActivity(ref: DocumentReference) {
+        ref.delete()
+    }
+
+    fun changeDoubles(code: String, section: Section, id: String, delta: Long) {
+        writeItem(code, section, id, mapOf("doubles" to FieldValue.increment(delta)))
+    }
+
+    fun setText(code: String, section: Section, id: String, field: String, value: String) {
+        writeItem(code, section, id, mapOf(field to value))
+    }
+
+    private fun writeItem(code: String, section: Section, id: String, fields: Map<String, Any>) {
+        col(code).collection("state").document(section.key)
+            .set(mapOf("items" to mapOf(id to fields)), SetOptions.merge())
+    }
+
+    private fun activityData(who: String, text: String) =
+        mapOf("who" to who, "text" to text, "at" to FieldValue.serverTimestamp())
+
+    private fun parseItem(m: Map<*, *>) = ItemState(
+        owned = m["owned"] as? Boolean ?: false,
+        doubles = ((m["doubles"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0),
+        condition = m["condition"] as? String ?: "",
+        value = m["value"]?.toString() ?: "",
+        note = m["note"]?.toString() ?: "",
+        by = m["by"] as? String ?: "",
+        at = (m["at"] as? com.google.firebase.Timestamp)?.toDate(),
+    )
+
+    private fun randomCode(): String {
+        // Sans 0/O, 1/I/L : pas de confusion en recopiant le code.
+        val alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        return (1..6).map { alphabet.random() }.joinToString("")
+    }
+}
