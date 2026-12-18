@@ -264,4 +264,21 @@ fun MainScreen(vm: AppViewModel) {
     }
     if (arrivals.isNotEmpty()) ArrivalsDialog(arrivals, onDismiss = vm::dismissArrivals)
     openItem?.let { ItemDialog(vm, it.section, it.id, onDismiss = { openItem = null }) }
+    vm.pendingToggle?.let { (section, id) ->
+        val owned = vm.item(section, id).owned
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::cancelToggle,
+            containerColor = lib.card,
+            title = { Text(if (owned) "Retirer de la collection ?" else "Ajouter à la collection ?") },
+            text = { Text(vm.catalog.label(section, id)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = vm::confirmToggle) {
+                    Text(if (owned) "Retirer" else "Ajouter", color = lib.accent)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = vm::cancelToggle) { Text("Annuler", color = lib.inkSoft) }
+            },
+        )
+    }
 }

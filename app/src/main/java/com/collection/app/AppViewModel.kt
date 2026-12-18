@@ -196,7 +196,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Actions
 
+    /** Coche/décoche en attente de confirmation : évite les erreurs en faisant défiler. */
+    var pendingToggle by mutableStateOf<Pair<Section, String>?>(null)
+        private set
+
     fun toggle(section: Section, id: String) {
+        if (code != null) pendingToggle = section to id
+    }
+
+    fun cancelToggle() {
+        pendingToggle = null
+    }
+
+    fun confirmToggle() {
+        val (section, id) = pendingToggle ?: return
+        pendingToggle = null
         val c = code ?: return
         val wasOwned = item(section, id).owned
         val label = catalog.label(section, id)

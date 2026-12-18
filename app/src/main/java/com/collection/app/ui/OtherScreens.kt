@@ -299,7 +299,7 @@ fun GroupScreen(vm: AppViewModel) {
                             putExtra(
                                 Intent.EXTRA_TEXT,
                                 "Rejoins notre collection de pièces et livres dans l'appli Collection avec le code : $code\n" +
-                                    "Télécharger l'appli : https://github.com/LupaRacing/collection-app/releases/latest/download/Collection.apk",
+                                    "Télécharger l'appli : https://github.com/LupaRacing/collection-app-releases/releases/latest/download/collection.apk",
                             )
                         }
                         context.startActivity(Intent.createChooser(send, "Partager le code"))
