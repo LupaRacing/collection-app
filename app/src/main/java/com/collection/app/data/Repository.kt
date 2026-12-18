@@ -154,6 +154,53 @@ class Repository {
         return act
     }
 
+    // --- Séries ajoutées par recherche : collections/{code}/series/{idWikidata} { title, books: [...] }
+
+    fun seriesFlow(code: String): Flow<List<Series>> = callbackFlow {
+        val reg = col(code).collection("series").addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            trySend(snap.documents.map { doc ->
+                @Suppress("UNCHECKED_CAST")
+                val books = (doc.get("books") as? List<Map<String, Any?>>).orEmpty().map {
+                    Book(
+                        id = it["id"] as? String ?: "",
+                        num = (it["num"] as? Number)?.toInt(),
+                        title = it["title"] as? String ?: "",
+                        year = (it["year"] as? Number)?.toInt(),
+                        type = "",
+                        hero = "",
+                    )
+                }
+                Series(doc.id, doc.getString("title") ?: doc.id, books)
+            }.sortedBy { it.title.lowercase() })
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun addSeries(code: String, series: Series, who: String) {
+        col(code).collection("series").document(series.id).set(
+            mapOf(
+                "title" to series.title,
+                "books" to series.books.map { mapOf("id" to it.id, "num" to it.num, "title" to it.title, "year" to it.year) },
+                "by" to who,
+                "at" to FieldValue.serverTimestamp(),
+            ),
+        )
+        col(code).collection("activity").document()
+            .set(activityData(who, "a ajouté la collection « ${series.title} » (${series.books.size} volumes)"))
+    }
+
+    /** Retire la série et ce qui y était coché. */
+    fun removeSeries(code: String, series: Series, who: String) {
+        val batch = db.batch()
+        batch.delete(col(code).collection("series").document(series.id))
+        batch.delete(col(code).collection("state").document(series.section.key))
+        batch.commit()
+        series.books.forEach { deletePhoto(code, it.id) }
+        col(code).collection("activity").document()
+            .set(activityData(who, "a retiré la collection « ${series.title} »"))
+    }
+
     // --- Photos de nos exemplaires (livres), une entrée par livre : collections/{code}/photos/{id}
 
     data class StoredPhoto(val bytes: ByteArray, val by: String, val at: Date?)

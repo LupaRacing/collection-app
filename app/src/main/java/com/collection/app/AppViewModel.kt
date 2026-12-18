@@ -13,6 +13,7 @@ import com.collection.app.data.ItemState
 import com.collection.app.data.Member
 import com.collection.app.data.Repository
 import com.collection.app.data.Section
+import com.collection.app.data.Series
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
@@ -127,6 +128,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         activityFromCache = true
         _arrivals.value = emptyList()
         _members.value = emptyList()
+        catalog.series = emptyList()
         listeners = listOf(
             viewModelScope.launch {
                 runCatching { repo.ensureSignedIn() }
@@ -140,6 +142,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 launch { repo.membersFlow(code).collect { _members.value = it } }
                 launch { repo.collectionNameFlow(code).collect { _collectionName.value = it } }
+                launch { repo.seriesFlow(code).collect { catalog.series = it } }
             },
         )
     }
@@ -195,6 +198,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // --- Actions
+
+    // --- Séries ajoutées par recherche
+
+    /** Rayon affiché dans l'onglet Livres (choisi depuis l'étagère de l'accueil). */
+    var booksSection by mutableStateOf(Section.BECASSINE)
+
+    fun addSeries(series: Series) {
+        val c = code ?: return
+        repo.addSeries(c, series, userName) // le listener Firestore la renvoie aussitôt (écriture locale)
+        booksSection = series.section
+    }
+
+    fun removeSeries(series: Series) {
+        val c = code ?: return
+        repo.removeSeries(c, series, userName)
+        booksSection = Section.BECASSINE
+    }
 
     /** Coche/décoche en attente de confirmation : évite les erreurs en faisant défiler. */
     var pendingToggle by mutableStateOf<Pair<Section, String>?>(null)

@@ -54,7 +54,8 @@ fun DashboardScreen(vm: AppViewModel, onShowActivity: () -> Unit, onOpenSection:
     val members by vm.members.collectAsState()
     val collectionName by vm.collectionName.collectAsState()
 
-    val rows = Section.entries.map { Triple(it, vm.ownedCount(state, it), vm.catalog.ids(it).size) }
+    val sections = vm.catalog.sections
+    val rows = sections.map { Triple(it, vm.ownedCount(state, it), vm.catalog.ids(it).size) }
     val owned = rows.sumOf { it.second }
     val total = rows.sumOf { it.third }
     val shortTitles = mapOf(
@@ -115,9 +116,10 @@ fun DashboardScreen(vm: AppViewModel, onShowActivity: () -> Unit, onOpenSection:
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionHeading("La bibliothèque", subtitle = "Touchez un volume pour l'ouvrir")
                 Shelf(
-                    books = rows.mapIndexed { i, (s, o, t) -> ShelfBook(shortTitles.getValue(s), o, t, lib.spines[i]) },
-                    onClick = { onOpenSection(Section.entries[it]) },
+                    books = rows.mapIndexed { i, (s, o, t) -> ShelfBook(shortTitles[s] ?: s.label, o, t, lib.spines[i % lib.spines.size]) },
+                    onClick = { onOpenSection(sections[it]) },
                 )
+                SeriesSearch(vm)
             }
         }
         item {

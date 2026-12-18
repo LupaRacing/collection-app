@@ -160,7 +160,7 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
             textFields += Triple("condition", "État", false)
             textFields += Triple("value", "Cote (€)", true)
         }
-        Section.BECASSINE, Section.AGATHA -> {
+        else -> {
             val b = catalog.book(id)
             title = b?.title ?: id
             b?.let {
@@ -171,7 +171,15 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                 ).joinToString(" · ")
                 if (it.hero.isNotBlank()) details += "Héros : ${it.hero}"
             }
-            textFields += Triple("note", if (section == Section.BECASSINE) "Année de la BD" else "Collection du livre", false)
+            textFields += Triple(
+                "note",
+                when (section) {
+                    Section.BECASSINE -> "Année de la BD"
+                    Section.AGATHA -> "Collection du livre"
+                    else -> "Note (édition, état…)"
+                },
+                false,
+            )
         }
     }
 
@@ -216,7 +224,7 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                 else -> BookCover(
                     id,
                     item.owned,
-                    sectionColor(if (section == Section.BECASSINE) 2 else 3),
+                    sectionColor(catalog.sections.indexOf(section).coerceAtLeast(2)),
                     Modifier.size(width = 130.dp, height = 180.dp),
                 )
             }
@@ -246,7 +254,7 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (item.owned && (section == Section.BECASSINE || section == Section.AGATHA)) {
+                if (item.owned && section.isBooks) {
                     BookPhotoSection(vm, section, id)
                 }
                 if (section == Section.COURANTES || section == Section.COMMEMO) {

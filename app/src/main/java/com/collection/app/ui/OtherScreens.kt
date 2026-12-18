@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import com.collection.app.AppViewModel
 import com.collection.app.data.Section
 
-private val bookSections = listOf(Section.BECASSINE, Section.AGATHA)
 
 @Composable
 private fun LibraryTabs(selected: Int, labels: List<String>, scrollable: Boolean, onSelect: (Int) -> Unit) {
@@ -90,11 +89,14 @@ private fun LibraryTabs(selected: Int, labels: List<String>, scrollable: Boolean
 
 @Composable
 fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(OwnedFilter.ALL) }
+    var confirmRemove by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
+    val bookSections = vm.catalog.sections.filter { it.isBooks }
+    val tab = bookSections.indexOf(vm.booksSection).coerceAtLeast(0)
     val section = bookSections[tab]
+    val series = vm.catalog.series.firstOrNull { it.section == section }
     val owned = state[section.key] ?: emptyMap()
     val spine = sectionColor(2 + tab)
 
@@ -110,7 +112,7 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        LibraryTabs(tab, bookSections.map { it.label }, scrollable = false) { tab = it }
+        LibraryTabs(tab, bookSections.map { it.label }, scrollable = bookSections.size > 2) { vm.booksSection = bookSections[it] }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -119,6 +121,13 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                     }
                     SearchField(query, { query = it }, "Titre, année, héros…")
                     OwnedFilterChips(filter, { filter = it }, listOf("Tous", "Possédés", "Manquants"))
+                }
+            }
+            if (series != null) {
+                item {
+                    TextButton(onClick = { confirmRemove = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text("Retirer la collection « ${series.title} »", color = lib.inkSoft, fontStyle = FontStyle.Italic)
+                    }
                 }
             }
             items(list, key = { it.id }) { b ->
@@ -139,6 +148,19 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
             }
         }
     }
+
+    if (confirmRemove && series != null) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            containerColor = lib.card,
+            title = { Text("Retirer « ${series.title} » ?") },
+            text = { Text("La collection et ce qui y est coché seront retirés pour tout le groupe.") },
+            confirmButton = {
+                TextButton(onClick = { confirmRemove = false; vm.removeSeries(series) }) { Text("Retirer", color = lib.accent) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler", color = lib.inkSoft) } },
+        )
+    }
 }
 
 /** Tout ce qui manque, collection par collection. Se met à jour en direct. */
@@ -149,16 +171,18 @@ fun MissingScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val state by vm.state.collectAsState()
     val c = vm.catalog
-    val section = Section.entries[tab]
+    val sections = c.sections
+    val shown = tab.coerceAtMost(sections.lastIndex) // une série a pu être retirée
+    val section = sections[shown]
     val owned = state[section.key] ?: emptyMap()
     val terms = query.searchKey().split(' ').filter { it.isNotBlank() }
     fun matches(text: String) = terms.all { text.searchKey().contains(it) }
-    val bookSpine = sectionColor(if (section == Section.BECASSINE) 2 else 3)
+    val bookSpine = sectionColor(shown)
 
     Column(Modifier.fillMaxSize()) {
         LibraryTabs(
-            tab,
-            Section.entries.map { s -> "${s.label} (${c.ids(s).size - vm.ownedCount(state, s)})" },
+            shown,
+            sections.map { s -> "${s.label} (${c.ids(s).size - vm.ownedCount(state, s)})" },
             scrollable = true,
         ) { tab = it }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -212,7 +236,7 @@ fun MissingScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                         )
                     }
                 }
-                Section.BECASSINE, Section.AGATHA -> {
+                else -> {
                     val spine = bookSpine
                     val rows = c.books(section).filter { owned[it.id]?.owned != true && matches("${it.num} ${it.title} ${it.year}") }
                     if (rows.isEmpty()) item { Complete() }

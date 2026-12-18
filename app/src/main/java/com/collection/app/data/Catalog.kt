@@ -1,15 +1,33 @@
 package com.collection.app.data
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.util.Calendar
 
-/** Les quatre collections suivies. [key] est aussi le nom du document Firestore qui stocke leur état. */
-enum class Section(val key: String, val label: String) {
-    COURANTES("courantes", "Pièces courantes"),
-    COMMEMO("commemoratives", "Commémoratives"),
-    BECASSINE("becassine", "Bécassine"),
-    AGATHA("agatha", "Agatha Christie"),
+/**
+ * Une collection suivie. [key] est aussi le nom du document Firestore qui stocke son état.
+ * Quatre sont fixes ; les séries ajoutées par recherche ont la clé "serie_<id Wikidata>".
+ */
+data class Section(val key: String, val label: String) {
+    val isBooks get() = this != COURANTES && this != COMMEMO
+
+    companion object {
+        val COURANTES = Section("courantes", "Pièces courantes")
+        val COMMEMO = Section("commemoratives", "Commémoratives")
+        val BECASSINE = Section("becassine", "Bécassine")
+        val AGATHA = Section("agatha", "Agatha Christie")
+
+        /** Les sections fixes, embarquées dans l'appli. */
+        val entries = listOf(COURANTES, COMMEMO, BECASSINE, AGATHA)
+    }
+}
+
+/** Série de livres ajoutée par le groupe depuis la recherche (stockée dans Firestore). */
+data class Series(val id: String, val title: String, val books: List<Book>) {
+    val section get() = Section("serie_$id", title)
 }
 
 data class Country(val id: String, val name: String, val firstYear: Int)
@@ -46,6 +64,12 @@ class Catalog(
     private val commemoById = commemos.associateBy { it.id }
     private val bookById = (becassine + agatha).associateBy { it.id }
 
+    /** Séries ajoutées par le groupe, tenues à jour depuis Firestore par le ViewModel. */
+    var series by mutableStateOf<List<Series>>(emptyList())
+
+    /** Toutes les sections : les fixes puis les séries ajoutées. */
+    val sections get() = Section.entries + series.map { it.section }
+
     fun courantesYears(c: Country): List<Int> = years.filter { it >= c.firstYear }
 
     fun courantesId(c: Country, year: Int) = "${c.id}_$year"
@@ -53,14 +77,17 @@ class Catalog(
     fun ids(section: Section): List<String> = when (section) {
         Section.COURANTES -> countries.flatMap { c -> courantesYears(c).map { courantesId(c, it) } }
         Section.COMMEMO -> commemos.map { it.id }
-        Section.BECASSINE -> becassine.map { it.id }
-        Section.AGATHA -> agatha.map { it.id }
+        else -> books(section).map { it.id }
     }
 
-    fun books(section: Section): List<Book> = if (section == Section.BECASSINE) becassine else agatha
+    fun books(section: Section): List<Book> = when (section) {
+        Section.BECASSINE -> becassine
+        Section.AGATHA -> agatha
+        else -> series.firstOrNull { it.section == section }?.books ?: emptyList()
+    }
 
     fun commemo(id: String) = commemoById[id]
-    fun book(id: String) = bookById[id]
+    fun book(id: String) = bookById[id] ?: series.firstNotNullOfOrNull { s -> s.books.firstOrNull { it.id == id } }
 
     /** Libellé court d'un élément, utilisé dans l'activité et les messages. */
     fun label(section: Section, id: String): String = when (section) {
@@ -70,7 +97,7 @@ class Catalog(
             "2 € ${countryById[countryId]?.name ?: countryId} $year"
         }
         Section.COMMEMO -> commemoById[id]?.let { "2 € commémo ${it.country} ${it.year}" } ?: id
-        Section.BECASSINE, Section.AGATHA -> bookById[id]?.title ?: id
+        else -> book(id)?.title ?: id
     }
 
     companion object {

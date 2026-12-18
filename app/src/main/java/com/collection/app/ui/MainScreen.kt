@@ -243,6 +243,7 @@ fun MainScreen(vm: AppViewModel) {
                         vm,
                         onShowActivity = { overlay = Overlay.ACTIVITY },
                         onOpenSection = { section ->
+                            if (section.isBooks) vm.booksSection = section
                             tab = when (section) {
                                 Section.COURANTES -> Tab.COURANTES.ordinal
                                 Section.COMMEMO -> Tab.COMMEMO.ordinal

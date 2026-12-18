@@ -5,6 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -304,8 +307,12 @@ data class ShelfBook(val title: String, val owned: Int, val total: Int, val colo
 fun Shelf(books: List<ShelfBook>, onClick: (Int) -> Unit, modifier: Modifier = Modifier) {
     val l = lib
     Column(modifier.fillMaxWidth()) {
+        // Au-delà de 4 collections, l'étagère défile plutôt que d'écraser les dos.
+        val scrolls = books.size > 4
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            Modifier.fillMaxWidth()
+                .then(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
@@ -315,7 +322,7 @@ fun Shelf(books: List<ShelfBook>, onClick: (Int) -> Unit, modifier: Modifier = M
                 val h = listOf(178.dp, 164.dp, 186.dp, 170.dp)[i % 4]
                 Column(
                     Modifier
-                        .weight(1f)
+                        .then(if (scrolls) Modifier.width(80.dp) else Modifier.weight(1f))
                         .height(h)
                         .shadow(4.dp, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
