@@ -159,16 +159,21 @@ class Repository {
     fun seriesFlow(code: String): Flow<List<Series>> = callbackFlow {
         val reg = col(code).collection("series").addSnapshotListener { snap, _ ->
             if (snap == null) return@addSnapshotListener
-            trySend(snap.documents.map { doc ->
+            // Sans « books » : reste d'une couverture écrite pendant qu'on retirait la série.
+            trySend(snap.documents.filter { it.contains("books") }.map { doc ->
+                val covers = doc.get("covers") as? Map<*, *> ?: emptyMap<String, Any>()
                 @Suppress("UNCHECKED_CAST")
                 val books = (doc.get("books") as? List<Map<String, Any?>>).orEmpty().map {
+                    val id = it["id"] as? String ?: ""
                     Book(
-                        id = it["id"] as? String ?: "",
+                        id = id,
                         num = (it["num"] as? Number)?.toInt(),
                         title = it["title"] as? String ?: "",
                         year = (it["year"] as? Number)?.toInt(),
                         type = "",
                         hero = "",
+                        author = it["author"] as? String ?: "",
+                        cover = (covers[id] as? Number)?.toLong(),
                     )
                 }
                 Series(doc.id, doc.getString("title") ?: doc.id, books)
@@ -181,13 +186,21 @@ class Repository {
         col(code).collection("series").document(series.id).set(
             mapOf(
                 "title" to series.title,
-                "books" to series.books.map { mapOf("id" to it.id, "num" to it.num, "title" to it.title, "year" to it.year) },
+                "books" to series.books.map {
+                    mapOf("id" to it.id, "num" to it.num, "title" to it.title, "year" to it.year, "author" to it.author)
+                },
                 "by" to who,
                 "at" to FieldValue.serverTimestamp(),
             ),
         )
         col(code).collection("activity").document()
             .set(activityData(who, "a ajouté la collection « ${series.title} » (${series.books.size} volumes)"))
+    }
+
+    /** Couverture trouvée pour un volume (champ à part : n'écrase jamais la liste des volumes). */
+    fun setCover(code: String, seriesId: String, bookId: String, cover: Long) {
+        col(code).collection("series").document(seriesId)
+            .set(mapOf("covers" to mapOf(bookId to cover)), SetOptions.merge())
     }
 
     /** Retire la série et ce qui y était coché. */

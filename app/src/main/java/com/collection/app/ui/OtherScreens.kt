@@ -134,7 +134,7 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                 CatalogRow(
                     leading = {
                         CoverToggle({ vm.toggle(section, b.id) }) {
-                            BookCover(b.id, owned[b.id]?.owned == true, spine, Modifier.size(width = 40.dp, height = 56.dp))
+                            BookCover(b.id, owned[b.id]?.owned == true, spine, Modifier.size(width = 40.dp, height = 56.dp), b.cover)
                         }
                     },
                     title = (b.num?.let { "$it. " } ?: "") + b.title,
@@ -244,7 +244,7 @@ fun MissingScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                         CatalogRow(
                             leading = {
                                 CoverToggle({ vm.toggle(section, b.id) }) {
-                                    BookCover(b.id, false, spine, Modifier.size(width = 40.dp, height = 56.dp))
+                                    BookCover(b.id, false, spine, Modifier.size(width = 40.dp, height = 56.dp), b.cover)
                                 }
                             },
                             title = (b.num?.let { "$it. " } ?: "") + b.title,

@@ -44,10 +44,11 @@ object Wikidata {
         require(seriesId.matches(Regex("Q\\d+")))
         sparql(
             """
-            SELECT ?v ?vLabel (SAMPLE(?n) AS ?num) (MIN(YEAR(?d)) AS ?year) WHERE {
+            SELECT ?v ?vLabel (SAMPLE(?n) AS ?num) (MIN(YEAR(?d)) AS ?year) (SAMPLE(?al) AS ?author) WHERE {
               ?v p:P179 ?st . ?st ps:P179 wd:$seriesId .
               OPTIONAL { ?st pq:P1545 ?n . }
               OPTIONAL { ?v wdt:P577 ?d . }
+              OPTIONAL { ?v wdt:P50 ?a . ?a rdfs:label ?al . FILTER(LANG(?al) IN ("fr", "mul", "en")) }
               SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,mul,en". }
             } GROUP BY ?v ?vLabel
             """,
@@ -59,6 +60,7 @@ object Wikidata {
                 year = it.text("year").toIntOrNull(),
                 type = "",
                 hero = "",
+                author = it.text("author"),
             )
         }.sortedWith(compareBy<Book>({ it.num == null }, { it.num }, { it.year ?: Int.MAX_VALUE }, { it.title }))
     }
@@ -72,9 +74,9 @@ object Wikidata {
     private fun JSONObject.text(key: String) = optJSONObject(key)?.optString("value") ?: ""
     private fun JSONObject.qid(key: String) = text(key).substringAfterLast('/')
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun json(url: String): JSONObject {
+    internal fun json(url: String): JSONObject {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000

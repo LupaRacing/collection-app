@@ -47,6 +47,9 @@ data class Book(
     val year: Int?,
     val type: String,
     val hero: String,
+    val author: String = "",
+    /** Séries ajoutées : id de couverture Open Library ; 0 = introuvable, null = pas encore cherchée. */
+    val cover: Long? = null,
 )
 
 /**

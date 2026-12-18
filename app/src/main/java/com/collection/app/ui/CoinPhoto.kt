@@ -16,6 +16,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import com.collection.app.data.Covers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +83,24 @@ object CoinImages {
     fun coverFile(context: Context, id: String): String? {
         val files = coverFiles ?: (context.assets.list("covers")?.toSet() ?: emptySet()).also { coverFiles = it }
         return "$id.webp".takeIf { it in files }?.let { "covers/$it" }
+    }
+
+    /** Couverture Open Library d'une série ajoutée, gardée sur le téléphone après le 1er téléchargement. */
+    suspend fun remoteCover(context: Context, coverId: Long): ImageBitmap? = withContext(Dispatchers.IO) {
+        val key = "ol/$coverId"
+        cache.get(key)?.let { return@withContext it }
+        val file = java.io.File(context.cacheDir, "covers/$coverId.jpg")
+        if (!file.exists()) {
+            val ok = runCatching {
+                file.parentFile!!.mkdirs()
+                val tmp = java.io.File(file.path + ".part")
+                val conn = java.net.URL(Covers.url(coverId)).openConnection().apply { connectTimeout = 15_000; readTimeout = 30_000 }
+                conn.getInputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                tmp.renameTo(file)
+            }.getOrDefault(false)
+            if (!ok) return@withContext null
+        }
+        BitmapFactory.decodeFile(file.path)?.asImageBitmap()?.also { cache.put(key, it) }
     }
 
     fun bitmap(context: Context, file: String): ImageBitmap? {
@@ -171,18 +192,28 @@ private fun CoinImage(file: String?, owned: Boolean, modifier: Modifier) {
  * en noir et blanc estompé sinon. Repli sur le petit dos de livre s'il n'y a pas de couverture.
  */
 @Composable
-fun BookCover(id: String, owned: Boolean, spine: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+fun BookCover(
+    id: String,
+    owned: Boolean,
+    spine: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    coverId: Long? = null,
+) {
     val context = LocalContext.current
-    val bitmap = remember(id) { CoinImages.coverFile(context, id)?.let { CoinImages.bitmap(context, it) } }
+    var bitmap by remember(id, coverId) { mutableStateOf(CoinImages.coverFile(context, id)?.let { CoinImages.bitmap(context, it) }) }
+    LaunchedEffect(id, coverId) {
+        if (bitmap == null && coverId != null && coverId > 0) bitmap = CoinImages.remoteCover(context, coverId)
+    }
+    val shown = bitmap
     val (p, pop) = rememberOwnedAnim(owned)
     val popModifier = Modifier.graphicsLayer { scaleX = pop; scaleY = pop }
-    if (bitmap == null) {
+    if (shown == null) {
         Box(modifier.then(popModifier), contentAlignment = androidx.compose.ui.Alignment.Center) { SpineIcon(owned, spine) }
         return
     }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp)
     Image(
-        bitmap = bitmap,
+        bitmap = shown,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         colorFilter = saturation(p),

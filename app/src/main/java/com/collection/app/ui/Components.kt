@@ -226,6 +226,7 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                     item.owned,
                     sectionColor(catalog.sections.indexOf(section).coerceAtLeast(2)),
                     Modifier.size(width = 130.dp, height = 180.dp),
+                    catalog.book(id)?.cover,
                 )
             }
         },

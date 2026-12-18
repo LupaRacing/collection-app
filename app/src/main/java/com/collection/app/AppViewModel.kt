@@ -14,6 +14,9 @@ import com.collection.app.data.Member
 import com.collection.app.data.Repository
 import com.collection.app.data.Section
 import com.collection.app.data.Series
+import com.collection.app.data.Covers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
@@ -129,6 +132,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _arrivals.value = emptyList()
         _members.value = emptyList()
         catalog.series = emptyList()
+        coverJob?.cancel()
         listeners = listOf(
             viewModelScope.launch {
                 runCatching { repo.ensureSignedIn() }
@@ -142,7 +146,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 launch { repo.membersFlow(code).collect { _members.value = it } }
                 launch { repo.collectionNameFlow(code).collect { _collectionName.value = it } }
-                launch { repo.seriesFlow(code).collect { catalog.series = it } }
+                launch {
+                    repo.seriesFlow(code).collect {
+                        catalog.series = it
+                        findMissingCovers(code)
+                    }
+                }
             },
         )
     }
@@ -208,6 +217,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = code ?: return
         repo.addSeries(c, series, userName) // le listener Firestore la renvoie aussitôt (écriture locale)
         booksSection = series.section
+    }
+
+    private var coverJob: Job? = null
+
+    /**
+     * Cherche en arrière-plan les couvertures pas encore cherchées et les enregistre pour tout
+     * le groupe. Hors ligne, s'arrête et reprendra à la prochaine mise à jour des séries.
+     */
+    private fun findMissingCovers(code: String) {
+        if (coverJob?.isActive == true) return
+        coverJob = viewModelScope.launch {
+            val tried = mutableSetOf<String>()
+            while (this@AppViewModel.code == code) {
+                val (series, book) = catalog.series.firstNotNullOfOrNull { s ->
+                    s.books.firstOrNull { it.cover == null && it.id !in tried }?.let { s to it }
+                } ?: break
+                tried += book.id
+                val cover = try {
+                    Covers.find(book.title, book.author)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    break
+                }
+                if (catalog.series.any { it.id == series.id }) repo.setCover(code, series.id, book.id, cover)
+                delay(300) // rester discret avec Open Library
+            }
+        }
     }
 
     fun removeSeries(series: Series) {
