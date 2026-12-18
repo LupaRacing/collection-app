@@ -1,0 +1,200 @@
+{
+ "allemagne": [
+  {
+   "from": 2002,
+   "file": "coins/allemagne_2002.webp"
+  }
+ ],
+ "andorre": [
+  {
+   "from": 2014,
+   "file": "coins/andorre_2014.webp"
+  }
+ ],
+ "autriche": [
+  {
+   "from": 2002,
+   "file": "coins/autriche_2002.webp"
+  }
+ ],
+ "belgique": [
+  {
+   "from": 1999,
+   "file": "coins/belgique_1999.webp"
+  },
+  {
+   "from": 2008,
+   "file": "coins/belgique_2008.webp"
+  },
+  {
+   "from": 2014,
+   "file": "coins/belgique_2014.webp"
+  }
+ ],
+ "bulgarie": [
+  {
+   "from": 2026,
+   "file": "coins/bulgarie_2026.webp"
+  }
+ ],
+ "chypre": [
+  {
+   "from": 2008,
+   "file": "coins/chypre_2008.webp"
+  }
+ ],
+ "croatie": [
+  {
+   "from": 2023,
+   "file": "coins/croatie_2023.webp"
+  }
+ ],
+ "espagne": [
+  {
+   "from": 1999,
+   "file": "coins/espagne_1999.webp"
+  },
+  {
+   "from": 2010,
+   "file": "coins/espagne_2010.webp"
+  },
+  {
+   "from": 2015,
+   "file": "coins/espagne_2015.webp"
+  }
+ ],
+ "estonie": [
+  {
+   "from": 2011,
+   "file": "coins/estonie_2011.webp"
+  }
+ ],
+ "finlande": [
+  {
+   "from": 1999,
+   "file": "coins/finlande_1999.webp"
+  }
+ ],
+ "france": [
+  {
+   "from": 1999,
+   "file": "coins/france_1999.webp"
+  },
+  {
+   "from": 2022,
+   "file": "coins/france_2022.webp"
+  }
+ ],
+ "grece": [
+  {
+   "from": 2002,
+   "file": "coins/grece_2002.webp"
+  }
+ ],
+ "irlande": [
+  {
+   "from": 2002,
+   "file": "coins/irlande_2002.webp"
+  }
+ ],
+ "italie": [
+  {
+   "from": 2002,
+   "file": "coins/italie_2002.webp"
+  }
+ ],
+ "lettonie": [
+  {
+   "from": 2014,
+   "file": "coins/lettonie_2014.webp"
+  }
+ ],
+ "lituanie": [
+  {
+   "from": 2015,
+   "file": "coins/lituanie_2015.webp"
+  }
+ ],
+ "luxembourg": [
+  {
+   "from": 2002,
+   "file": "coins/luxembourg_2002.webp"
+  }
+ ],
+ "malte": [
+  {
+   "from": 2008,
+   "file": "coins/malte_2008.webp"
+  }
+ ],
+ "monaco": [
+  {
+   "from": 2001,
+   "file": "coins/monaco_2001.webp"
+  },
+  {
+   "from": 2006,
+   "file": "coins/monaco_2006.webp"
+  },
+  {
+   "from": 2025,
+   "file": "coins/monaco_2025.webp"
+  }
+ ],
+ "paysbas": [
+  {
+   "from": 1999,
+   "file": "coins/paysbas_1999.webp"
+  },
+  {
+   "from": 2014,
+   "file": "coins/paysbas_2014.webp"
+  }
+ ],
+ "portugal": [
+  {
+   "from": 2002,
+   "file": "coins/portugal_2002.webp"
+  }
+ ],
+ "saintmarin": [
+  {
+   "from": 2002,
+   "file": "coins/saintmarin_2002.webp"
+  },
+  {
+   "from": 2017,
+   "file": "coins/saintmarin_2017.webp"
+  }
+ ],
+ "slovaquie": [
+  {
+   "from": 2009,
+   "file": "coins/slovaquie_2009.webp"
+  }
+ ],
+ "slovenie": [
+  {
+   "from": 2007,
+   "file": "coins/slovenie_2007.webp"
+  }
+ ],
+ "vatican": [
+  {
+   "from": 2002,
+   "file": "coins/vatican_2002.webp"
+  },
+  {
+   "from": 2006,
+   "file": "coins/vatican_2006.webp"
+  },
+  {
+   "from": 2014,
+   "file": "coins/vatican_2014.webp"
+  },
+  {
+   "from": 2017,
+   "file": "coins/vatican_2017.webp"
+  }
+ ]
+}

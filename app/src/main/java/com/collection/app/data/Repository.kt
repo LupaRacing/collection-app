@@ -94,11 +94,12 @@ class Repository {
         awaitClose { reg.remove() }
     }
 
-    fun activityFlow(code: String, limit: Long = 100): Flow<List<Activity>> = callbackFlow {
+    /** Activité récente ; le booléen indique si elle vient du cache local (donc peut-être périmée). */
+    fun activityFlow(code: String, limit: Long = 100): Flow<Pair<List<Activity>, Boolean>> = callbackFlow {
         val reg = col(code).collection("activity")
             .orderBy("at", Query.Direction.DESCENDING)
             .limit(limit)
-            .addSnapshotListener { snap, _ ->
+            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, _ ->
                 if (snap == null) return@addSnapshotListener
                 trySend(snap.documents.map {
                     Activity(
@@ -107,9 +108,24 @@ class Repository {
                         text = it.getString("text") ?: "",
                         at = it.getTimestamp("at", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate(),
                     )
-                })
+                } to snap.metadata.isFromCache)
             }
         awaitClose { reg.remove() }
+    }
+
+    /** Nom donné à la collection par le groupe (vide tant que personne ne l'a choisi). */
+    fun collectionNameFlow(code: String): Flow<String> = callbackFlow {
+        val reg = col(code).addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            trySend(snap.getString("name") ?: "")
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun renameCollection(code: String, name: String, who: String) {
+        col(code).set(mapOf("name" to name), SetOptions.merge())
+        col(code).collection("activity").document()
+            .set(activityData(who, if (name.isBlank()) "a effacé le nom de la collection" else "a renommé la collection « $name »"))
     }
 
     fun membersFlow(code: String): Flow<List<Member>> = callbackFlow {
@@ -136,6 +152,32 @@ class Repository {
         val act = col(code).collection("activity").document()
         act.set(activityData(who, if (owned) "a ajouté $label" else "a retiré $label"))
         return act
+    }
+
+    // --- Photos de nos exemplaires (livres), une entrée par livre : collections/{code}/photos/{id}
+
+    data class StoredPhoto(val bytes: ByteArray, val by: String, val at: Date?)
+
+    /** Lit la photo (serveur, ou cache du téléphone hors ligne). */
+    suspend fun loadPhoto(code: String, id: String): StoredPhoto? {
+        val doc = col(code).collection("photos").document(id).get().await()
+        val blob = doc.getBlob("data") ?: return null
+        return StoredPhoto(blob.toBytes(), doc.getString("by") ?: "", doc.getTimestamp("at")?.toDate())
+    }
+
+    fun savePhoto(code: String, id: String, bytes: ByteArray, who: String, label: String) {
+        col(code).collection("photos").document(id).set(
+            mapOf(
+                "data" to com.google.firebase.firestore.Blob.fromBytes(bytes),
+                "by" to who,
+                "at" to FieldValue.serverTimestamp(),
+            ),
+        )
+        col(code).collection("activity").document().set(activityData(who, "a ajouté une photo de $label"))
+    }
+
+    fun deletePhoto(code: String, id: String) {
+        col(code).collection("photos").document(id).delete()
     }
 
     fun deleteActivity(ref: DocumentReference) {

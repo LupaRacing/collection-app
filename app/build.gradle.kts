@@ -14,15 +14,26 @@ android {
         applicationId = "com.collection.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        // Le versionCode sert de numéro de release GitHub (tag "v21"…) pour la mise à jour auto.
+        versionCode = 22
+        versionName = "1.5"
+    }
+
+    signingConfigs {
+        create("release") {
+            // Copie de la clé de debug qui a signé les APK déjà installés : sans ELLE, plus aucune
+            // mise à jour ne s'installe sur les téléphones. À sauvegarder hors de ce PC.
+            storeFile = file("${System.getProperty("user.home")}/.collection/collection.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signé avec la clé de debug pour pouvoir partager l'APK sans passer par le Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -50,6 +61,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

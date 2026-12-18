@@ -13,7 +13,14 @@ import com.collection.app.data.ItemState
 import com.collection.app.data.Member
 import com.collection.app.data.Repository
 import com.collection.app.data.Section
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.collection.app.data.PhotoTools
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,6 +50,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _activity = MutableStateFlow<List<Activity>>(emptyList())
     val activity: StateFlow<List<Activity>> = _activity
 
+    private val _collectionName = MutableStateFlow("")
+    /** Nom de la collection choisi dans « Le groupe » ; vide = nom par défaut. */
+    val collectionName: StateFlow<String> = _collectionName
+
+    fun renameCollection(name: String) {
+        val c = code ?: return
+        val clean = name.trim().take(40)
+        if (clean == _collectionName.value) return
+        _collectionName.value = clean
+        repo.renameCollection(c, clean, userName)
+    }
+
     private val _members = MutableStateFlow<List<Member>>(emptyList())
     val members: StateFlow<List<Member>> = _members
 
@@ -50,6 +69,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<UndoMessage> = _messages
 
     private var listeners: List<Job> = emptyList()
+
+    // --- Nouveautés depuis la dernière visite (fenêtre affichée à l'ouverture)
+
+    private val _arrivals = MutableStateFlow<List<Activity>>(emptyList())
+    /** Ajouts faits par les autres depuis la dernière ouverture ; vide = pas de fenêtre. */
+    val arrivals: StateFlow<List<Activity>> = _arrivals
+
+    private var activityFromCache = true
+    private var arrivalCheckPending = false
+
+    private fun lastSeenKey() = "lastSeen_$code"
+
+    /** À appeler à chaque ouverture (ou retour) de l'appli. */
+    fun onAppOpened() {
+        arrivalCheckPending = true
+        checkArrivals()
+    }
+
+    /**
+     * Compare l'activité aux données de la dernière visite, mais seulement une fois
+     * qu'elle est à jour depuis le serveur (pas sur le cache du téléphone).
+     */
+    private fun checkArrivals() {
+        if (!arrivalCheckPending || activityFromCache || code == null) return
+        arrivalCheckPending = false
+        val lastSeen = prefs.getLong(lastSeenKey(), -1L)
+        if (lastSeen < 0) {
+            // Première ouverture sur ce téléphone : on ne montre pas tout l'historique.
+            markSeen()
+            return
+        }
+        val fresh = _activity.value.filter {
+            it.who != userName && it.text.startsWith("a ajouté") && (it.at?.time ?: 0L) > lastSeen
+        }
+        if (fresh.isEmpty()) markSeen() else _arrivals.value = fresh
+    }
+
+    fun dismissArrivals() {
+        _arrivals.value = emptyList()
+        markSeen()
+    }
+
+    private fun markSeen() {
+        val latest = _activity.value.mapNotNull { it.at?.time }.maxOrNull() ?: System.currentTimeMillis()
+        prefs.edit().putLong(lastSeenKey(), maxOf(latest, prefs.getLong(lastSeenKey(), 0L))).apply()
+    }
 
     init {
         code?.let { startListening(it) }
@@ -59,13 +124,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         listeners.forEach { it.cancel() }
         _state.value = emptyMap()
         _activity.value = emptyList()
+        activityFromCache = true
+        _arrivals.value = emptyList()
         _members.value = emptyList()
         listeners = listOf(
             viewModelScope.launch {
                 runCatching { repo.ensureSignedIn() }
                 launch { repo.stateFlow(code).collect { _state.value = it } }
-                launch { repo.activityFlow(code).collect { _activity.value = it } }
+                launch {
+                    repo.activityFlow(code).collect { (list, fromCache) ->
+                        _activity.value = list
+                        activityFromCache = fromCache
+                        checkArrivals()
+                    }
+                }
                 launch { repo.membersFlow(code).collect { _members.value = it } }
+                launch { repo.collectionNameFlow(code).collect { _collectionName.value = it } }
             },
         )
     }
@@ -133,6 +207,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 act?.let { repo.deleteActivity(it) }
             },
         )
+    }
+
+    // --- Photos des livres
+
+    data class BookPhoto(val bitmap: ImageBitmap, val by: String, val at: java.util.Date?)
+
+    suspend fun loadPhoto(id: String): BookPhoto? = withContext(Dispatchers.IO) {
+        val c = code ?: return@withContext null
+        runCatching { repo.loadPhoto(c, id) }.getOrNull()?.let { p ->
+            BitmapFactory.decodeByteArray(p.bytes, 0, p.bytes.size)?.let { BookPhoto(it.asImageBitmap(), p.by, p.at) }
+        }
+    }
+
+    /** Compresse et enregistre la photo ; renvoie de quoi l'afficher tout de suite (même hors ligne). */
+    suspend fun savePhoto(section: Section, id: String, uri: Uri): BookPhoto? = withContext(Dispatchers.IO) {
+        val c = code ?: return@withContext null
+        val bytes = runCatching { PhotoTools.compress(getApplication(), uri) }.getOrNull() ?: return@withContext null
+        repo.savePhoto(c, id, bytes, userName, catalog.label(section, id))
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { BookPhoto(it.asImageBitmap(), userName, java.util.Date()) }
+    }
+
+    fun deletePhoto(id: String) {
+        val c = code ?: return
+        repo.deletePhoto(c, id)
     }
 
     fun changeDoubles(section: Section, id: String, delta: Long) {

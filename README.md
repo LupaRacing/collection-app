@@ -24,6 +24,19 @@ gradlew assembleRelease
 ```
 L'APK est dans `app/build/outputs/apk/release/app-release.apk`.
 
+La release est signée avec `%USERPROFILE%\.collection\collection.keystore` (copie de la clé de
+debug d'origine). **La sauvegarder hors de ce PC** : sans elle, plus aucune mise à jour ne
+s'installe sur les téléphones (il faudrait désinstaller l'appli partout).
+
+## Publier une mise à jour
+
+1. Dans `app/build.gradle.kts` : `versionCode` +1 et nouveau `versionName`.
+2. `.\tools\release.ps1 "Ce qui change"` : compile et publie l'APK sur
+   https://github.com/LupaRacing/collection-app-releases (dépôt **public**).
+
+À l'ouverture, l'appli voit la nouvelle version et propose « Mettre à jour » → téléchargement
+→ « Installer ». Les données ne sont pas touchées.
+
 ## 3. Installer et démarrer
 
 - Envoyer l'APK sur chaque téléphone (WhatsApp, mail, câble…) et l'ouvrir.
@@ -38,5 +51,5 @@ Si le fichier Excel évolue (nouvelles pièces commémoratives, nouveaux livres)
 ```
 python -I tools/extract_xlsx.py "chemin/vers/fichier.xlsx" app/src/main/assets
 ```
-puis recompiler et redistribuer l'APK. Les nouvelles années des pièces courantes
+puis publier une mise à jour (voir plus haut). Les nouvelles années des pièces courantes
 s'ajoutent automatiquement chaque 1er janvier, sans mise à jour.

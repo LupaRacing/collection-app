@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Photo prise avec l'appareil, avant compression. -->
+    <cache-path name="photos" path="photos/" />
+    <!-- APK de mise à jour, transmis à l'installateur Android. -->
+    <cache-path name="updates" path="updates/" />
+</paths>

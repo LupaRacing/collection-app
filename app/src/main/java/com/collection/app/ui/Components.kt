@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,12 +12,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -33,7 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -52,37 +57,48 @@ fun percent(owned: Int, total: Int): String =
 @Composable
 fun ProgressRow(label: String, owned: Int, total: Int, color: Color, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(label, style = MaterialTheme.typography.titleMedium, color = lib.ink, modifier = Modifier.weight(1f))
             Text(
-                "$owned / $total · ${percent(owned, total)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "$owned / $total",
+                style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                color = lib.inkSoft,
+            )
+            Text(
+                "  ${percent(owned, total)}",
+                style = MaterialTheme.typography.titleSmall,
+                color = color,
             )
         }
-        LinearProgressIndicator(
-            progress = { if (total == 0) 0f else owned.toFloat() / total },
-            color = color,
-            trackColor = color.copy(alpha = 0.18f),
-            strokeCap = StrokeCap.Round,
-            drawStopIndicator = {},
-            gapSize = 0.dp,
-            modifier = Modifier.fillMaxWidth().height(8.dp),
-        )
+        GoldBar(if (total == 0) 0f else owned.toFloat() / total, color = color)
     }
 }
+
+@Composable
+fun libraryFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = lib.gold,
+    unfocusedBorderColor = lib.rule,
+    focusedLabelColor = lib.gold,
+    cursorColor = lib.accent,
+    focusedContainerColor = lib.card,
+    unfocusedContainerColor = lib.card.copy(alpha = 0.7f),
+    focusedLeadingIconColor = lib.gold,
+    unfocusedLeadingIconColor = lib.inkSoft,
+)
 
 @Composable
 fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
-        placeholder = { Text(placeholder) },
+        placeholder = { Text(placeholder, fontStyle = FontStyle.Italic) },
         leadingIcon = { Icon(Icons.Default.Search, null) },
         trailingIcon = {
             if (value.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Default.Clear, "Effacer") }
         },
         singleLine = true,
+        shape = RoundedCornerShape(50),
+        colors = libraryFieldColors(),
         modifier = modifier.fillMaxWidth(),
     )
 }
@@ -93,7 +109,24 @@ enum class OwnedFilter(val label: String) { ALL("Toutes"), OWNED("Possédées"),
 fun OwnedFilterChips(selected: OwnedFilter, onSelect: (OwnedFilter) -> Unit, labels: List<String>? = null) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OwnedFilter.entries.forEachIndexed { i, f ->
-            FilterChip(selected = selected == f, onClick = { onSelect(f) }, label = { Text(labels?.get(i) ?: f.label) })
+            FilterChip(
+                selected = selected == f,
+                onClick = { onSelect(f) },
+                label = { Text(labels?.get(i) ?: f.label) },
+                shape = RoundedCornerShape(50),
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = Color.Transparent,
+                    labelColor = lib.inkSoft,
+                    selectedContainerColor = lib.leather,
+                    selectedLabelColor = lib.goldBright,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected == f,
+                    borderColor = lib.rule,
+                    selectedBorderColor = lib.gold,
+                ),
+            )
         }
     }
 }
@@ -168,7 +201,27 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
 
     AlertDialog(
         onDismissRequest = ::saveAndClose,
-        title = { Text(title) },
+        containerColor = lib.card,
+        titleContentColor = lib.ink,
+        textContentColor = lib.ink,
+        icon = {
+            when (section) {
+                Section.COURANTES -> CoinPhoto(
+                    id.substringBeforeLast('_'),
+                    id.substringAfterLast('_').toIntOrNull(),
+                    item.owned,
+                    Modifier.size(140.dp),
+                )
+                Section.COMMEMO -> CommemoPhoto(id, item.owned, Modifier.size(140.dp))
+                else -> BookCover(
+                    id,
+                    item.owned,
+                    sectionColor(if (section == Section.BECASSINE) 2 else 3),
+                    Modifier.size(width = 130.dp, height = 180.dp),
+                )
+            }
+        },
+        title = { Text(title, textAlign = TextAlign.Center) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 details.filter { it.isNotBlank() }.forEach {
@@ -176,7 +229,15 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Possédé", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = item.owned, onCheckedChange = { vm.toggle(section, id) })
+                    Switch(
+                        checked = item.owned,
+                        onCheckedChange = { vm.toggle(section, id) },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = lib.leather,
+                            checkedThumbColor = lib.goldBright,
+                            checkedBorderColor = lib.gold,
+                        ),
+                    )
                 }
                 if (item.owned && item.by.isNotBlank()) {
                     Text(
@@ -184,6 +245,9 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (item.owned && (section == Section.BECASSINE || section == Section.AGATHA)) {
+                    BookPhotoSection(vm, section, id)
                 }
                 if (section == Section.COURANTES || section == Section.COMMEMO) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,17 +269,30 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                 }
                 textFields.forEach { (key, label, numeric) ->
                     val s = edits.getValue(key)
+                    if (section == Section.AGATHA && key == "note") {
+                        CollectionPicker(s, label)
+                        return@forEach
+                    }
+                    if (section == Section.BECASSINE && key == "note") {
+                        YearPicker(s, label, fromYear = catalog.book(id)?.year ?: 1913)
+                        return@forEach
+                    }
                     OutlinedTextField(
                         value = s.value,
                         onValueChange = { s.value = it },
                         label = { Text(label) },
                         singleLine = true,
+                        colors = libraryFieldColors(),
                         keyboardOptions = if (numeric) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
         },
-        confirmButton = { TextButton(onClick = ::saveAndClose) { Text("Fermer") } },
+        confirmButton = {
+            TextButton(onClick = ::saveAndClose, colors = ButtonDefaults.textButtonColors(contentColor = lib.accent)) {
+                Text("Fermer")
+            }
+        },
     )
 }
