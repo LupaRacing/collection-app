@@ -16,6 +16,15 @@ object Wikidata {
     private const val UA = "CollectionApp (https://github.com/LupaRacing/collection-app-releases)"
     private const val API = "https://www.wikidata.org/w/api.php?format=json"
 
+    /**
+     * Types de volumes acceptés (livre, roman, album de BD, manga, œuvre littéraire…) : écarte
+     * les épisodes, films, saisons et jeux vidéo qui forment aussi des « séries » dans Wikidata.
+     * Liste fixe : la recherche par sous-classes fait expirer le serveur.
+     */
+    private const val WRITTEN = "VALUES ?t { wd:Q7725634 wd:Q47461344 wd:Q571 wd:Q8261 wd:Q2831984 wd:Q1004 " +
+        "wd:Q725377 wd:Q8274 wd:Q747381 wd:Q1238720 wd:Q3331189 wd:Q1279564 wd:Q49084 wd:Q277759 " +
+        "wd:Q14406742 wd:Q21198342 wd:Q1667921 wd:Q1760610 } ?v wdt:P31 ?t ."
+
     data class Found(val id: String, val title: String, val description: String, val count: Int)
 
     /** Séries correspondant à [query], celles qui ont le plus de tomes d'abord. */
@@ -30,9 +39,10 @@ object Wikidata {
         if (ids.isEmpty()) return@withContext emptyList()
         sparql(
             """
-            SELECT ?s ?sLabel ?sDescription (COUNT(?v) AS ?n) WHERE {
+            SELECT ?s ?sLabel ?sDescription (COUNT(DISTINCT ?v) AS ?n) WHERE {
               VALUES ?s { ${ids.joinToString(" ") { "wd:$it" }} }
               ?v wdt:P179 ?s .
+              $WRITTEN
               SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,mul,en". }
             } GROUP BY ?s ?sLabel ?sDescription ORDER BY DESC(?n)
             """,
@@ -46,6 +56,7 @@ object Wikidata {
             """
             SELECT ?v ?vLabel (SAMPLE(?n) AS ?num) (MIN(YEAR(?d)) AS ?year) (SAMPLE(?al) AS ?author) WHERE {
               ?v p:P179 ?st . ?st ps:P179 wd:$seriesId .
+              $WRITTEN
               OPTIONAL { ?st pq:P1545 ?n . }
               OPTIONAL { ?v wdt:P577 ?d . }
               OPTIONAL { ?v wdt:P50 ?a . ?a rdfs:label ?al . FILTER(LANG(?al) IN ("fr", "mul", "en")) }
