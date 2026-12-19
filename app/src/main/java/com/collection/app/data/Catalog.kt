@@ -25,6 +25,9 @@ data class Section(val key: String, val label: String) {
     }
 }
 
+/** Ordre des volumes d'une série : numérotés d'abord, puis hors-série par date. */
+val volumeOrder = compareBy<Book>({ it.num == null }, { it.num }, { it.year ?: Int.MAX_VALUE }, { it.title })
+
 /** Série de livres ajoutée par le groupe depuis la recherche (stockée dans Firestore). */
 data class Series(val id: String, val title: String, val books: List<Book>) {
     val section get() = Section("serie_$id", title)

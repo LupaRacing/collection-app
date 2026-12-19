@@ -15,8 +15,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Le versionCode sert de numéro de release GitHub (tag "v21"…) pour la mise à jour auto.
-        versionCode = 26
-        versionName = "1.9"
+        versionCode = 27
+        versionName = "2.0"
     }
 
     signingConfigs {

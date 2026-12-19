@@ -186,15 +186,22 @@ class Repository {
         col(code).collection("series").document(series.id).set(
             mapOf(
                 "title" to series.title,
-                "books" to series.books.map {
-                    mapOf("id" to it.id, "num" to it.num, "title" to it.title, "year" to it.year, "author" to it.author)
-                },
+                "books" to series.books.map(::bookData),
                 "by" to who,
                 "at" to FieldValue.serverTimestamp(),
             ),
         )
         col(code).collection("activity").document()
             .set(activityData(who, "a ajouté la collection « ${series.title} » (${series.books.size} volumes)"))
+    }
+
+    private fun bookData(b: Book) =
+        mapOf("id" to b.id, "num" to b.num, "title" to b.title, "year" to b.year, "author" to b.author)
+
+    /** Remplace la liste des volumes (volume retiré ou ajouté à la main). */
+    fun setSeriesBooks(code: String, seriesId: String, books: List<Book>, who: String, activity: String) {
+        col(code).collection("series").document(seriesId).update("books", books.map(::bookData))
+        col(code).collection("activity").document().set(activityData(who, activity))
     }
 
     /** Couverture trouvée pour un volume (champ à part : n'écrase jamais la liste des volumes). */

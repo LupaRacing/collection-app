@@ -195,6 +195,8 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
         }
     }
 
+    var confirmRemoveVolume by remember { mutableStateOf(false) }
+
     fun saveAndClose() {
         edits.forEach { (key, s) ->
             val old = when (key) {
@@ -296,6 +298,11 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (vm.seriesOf(section) != null) {
+                    TextButton(onClick = { confirmRemoveVolume = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Retirer ce volume de la collection", color = lib.inkSoft)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -304,4 +311,20 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
             }
         },
     )
+
+    // Après la fiche : s'affiche par-dessus.
+    if (confirmRemoveVolume) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveVolume = false },
+            containerColor = lib.card,
+            title = { Text("Retirer « $title » ?") },
+            text = { Text("Le volume disparaît de la collection pour tout le groupe.") },
+            confirmButton = {
+                TextButton(onClick = { confirmRemoveVolume = false; onDismiss(); vm.removeVolume(section, id) }) {
+                    Text("Retirer", color = lib.accent)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoveVolume = false }) { Text("Annuler", color = lib.inkSoft) } },
+        )
+    }
 }

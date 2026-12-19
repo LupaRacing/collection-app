@@ -25,7 +25,14 @@ object Wikidata {
         "wd:Q725377 wd:Q8274 wd:Q747381 wd:Q1238720 wd:Q3331189 wd:Q1279564 wd:Q49084 wd:Q277759 " +
         "wd:Q14406742 wd:Q21198342 wd:Q1667921 wd:Q1760610 } ?v wdt:P31 ?t ."
 
-    data class Found(val id: String, val title: String, val description: String, val count: Int)
+    /** [volumes] déjà connus (BnF) ; null : à charger depuis Wikidata. */
+    data class Found(
+        val id: String,
+        val title: String,
+        val description: String,
+        val count: Int,
+        val volumes: List<Book>? = null,
+    )
 
     /** Séries correspondant à [query], celles qui ont le plus de tomes d'abord. */
     suspend fun search(query: String): List<Found> = withContext(Dispatchers.IO) {
@@ -73,7 +80,7 @@ object Wikidata {
                 hero = "",
                 author = it.text("author"),
             )
-        }.sortedWith(compareBy<Book>({ it.num == null }, { it.num }, { it.year ?: Int.MAX_VALUE }, { it.title }))
+        }.sortedWith(volumeOrder)
     }
 
     private fun sparql(query: String): List<JSONObject> {

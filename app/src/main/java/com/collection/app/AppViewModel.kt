@@ -15,6 +15,8 @@ import com.collection.app.data.Repository
 import com.collection.app.data.Section
 import com.collection.app.data.Series
 import com.collection.app.data.Covers
+import com.collection.app.data.Book
+import com.collection.app.data.volumeOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import android.graphics.BitmapFactory
@@ -245,6 +247,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(300) // rester discret avec Open Library
             }
         }
+    }
+
+    fun seriesOf(section: Section) = catalog.series.firstOrNull { it.section == section }
+
+    fun removeVolume(section: Section, id: String) {
+        val c = code ?: return
+        val s = seriesOf(section) ?: return
+        val title = catalog.label(section, id)
+        repo.setSeriesBooks(c, s.id, s.books.filter { it.id != id }, userName, "a retiré « $title » de ${s.title}")
+        repo.deletePhoto(c, id)
+    }
+
+    fun addVolume(section: Section, title: String, num: Int?, year: Int?) {
+        val c = code ?: return
+        val s = seriesOf(section) ?: return
+        val book = Book(
+            id = "m${System.currentTimeMillis()}",
+            num = num,
+            title = title.trim(),
+            year = year,
+            type = "",
+            hero = "",
+            author = s.books.firstOrNull { it.author.isNotBlank() }?.author ?: "", // aide à trouver la couverture
+        )
+        repo.setSeriesBooks(c, s.id, (s.books + book).sortedWith(volumeOrder), userName, "a ajouté le volume « ${book.title} » à ${s.title}")
     }
 
     fun removeSeries(series: Series) {

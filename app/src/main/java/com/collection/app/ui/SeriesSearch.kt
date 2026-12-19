@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import com.collection.app.AppViewModel
+import com.collection.app.data.Bnf
 import com.collection.app.data.Book
 import com.collection.app.data.Series
 import com.collection.app.data.Wikidata
@@ -38,16 +39,19 @@ fun SeriesSearch(vm: AppViewModel) {
     var searching by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<Wikidata.Found?>(null) }
+    var useBnf by remember { mutableStateOf(false) } // l'utilisateur a demandé le catalogue BnF
 
-    LaunchedEffect(query) {
+    LaunchedEffect(query, useBnf) {
         results = null
         failed = false
         val q = query.trim()
         if (q.length < 3) return@LaunchedEffect
-        delay(600) // attendre la fin de la frappe
+        if (!useBnf) delay(600) // attendre la fin de la frappe
         searching = true
         try {
-            results = Wikidata.search(q).filter { it.title != it.id } // sans nom en français/anglais : inutilisable
+            val wiki = if (useBnf) emptyList() else Wikidata.search(q).filter { it.title != it.id } // sans nom : inutilisable
+            // Wikidata ne connaît pas les séries peu connues : catalogue de la BnF en secours.
+            results = wiki.ifEmpty { Bnf.search(q) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -59,7 +63,7 @@ fun SeriesSearch(vm: AppViewModel) {
 
     val soft = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SearchField(query, { query = it }, "Ajouter une collection : Astérix, Tintin…")
+        SearchField(query, { query = it; useBnf = false }, "Ajouter une collection : Astérix, Tintin…")
         when {
             searching -> Text("Recherche…", style = soft, color = lib.inkSoft)
             failed -> Text("Recherche impossible. Vérifiez la connexion.", style = soft, color = lib.accent)
@@ -79,6 +83,11 @@ fun SeriesSearch(vm: AppViewModel) {
                 }
             }
         }
+        if (!useBnf && results?.any { it.volumes == null } == true) {
+            TextButton(onClick = { useBnf = true }) {
+                Text("Pas la bonne ? Chercher dans le catalogue de la BnF", color = lib.accent, fontStyle = FontStyle.Italic)
+            }
+        }
     }
 
     picked?.let { f ->
@@ -93,9 +102,10 @@ fun SeriesSearch(vm: AppViewModel) {
 /** Aperçu des volumes trouvés, puis ajout. */
 @Composable
 private fun AddSeriesDialog(found: Wikidata.Found, onDismiss: () -> Unit, onAdd: (List<Book>) -> Unit) {
-    var books by remember(found.id) { mutableStateOf<List<Book>?>(null) }
+    var books by remember(found.id) { mutableStateOf(found.volumes) }
     var failed by remember(found.id) { mutableStateOf(false) }
     LaunchedEffect(found.id) {
+        if (books != null) return@LaunchedEffect
         try {
             books = Wikidata.volumes(found.id)
         } catch (e: CancellationException) {

@@ -92,6 +92,7 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(OwnedFilter.ALL) }
     var confirmRemove by remember { mutableStateOf(false) }
+    var addingVolume by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val bookSections = vm.catalog.sections.filter { it.isBooks }
     val tab = bookSections.indexOf(vm.booksSection).coerceAtLeast(0)
@@ -125,8 +126,13 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
             }
             if (series != null) {
                 item {
-                    TextButton(onClick = { confirmRemove = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Text("Retirer la collection « ${series.title} »", color = lib.inkSoft, fontStyle = FontStyle.Italic)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { addingVolume = true }) {
+                            Text("+ Ajouter un volume", color = lib.accent, fontStyle = FontStyle.Italic)
+                        }
+                        TextButton(onClick = { confirmRemove = true }) {
+                            Text("Retirer la collection", color = lib.inkSoft, fontStyle = FontStyle.Italic)
+                        }
                     }
                 }
             }
@@ -161,6 +167,51 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler", color = lib.inkSoft) } },
         )
     }
+
+    if (addingVolume && series != null) {
+        AddVolumeDialog(series.title, onDismiss = { addingVolume = false }) { title, num, year ->
+            vm.addVolume(section, title, num, year)
+            addingVolume = false
+        }
+    }
+}
+
+/** Ajout à la main d'un volume oublié par la recherche. */
+@Composable
+private fun AddVolumeDialog(seriesTitle: String, onDismiss: () -> Unit, onAdd: (String, Int?, Int?) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var num by remember { mutableStateOf("") }
+    var year by remember { mutableStateOf("") }
+    val digits = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = lib.card,
+        title = { Text("Ajouter un volume à « $seriesTitle »") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    title, { title = it.take(120) }, label = { Text("Titre") }, singleLine = true,
+                    colors = libraryFieldColors(), modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        num, { num = it.filter(Char::isDigit).take(4) }, label = { Text("N°") }, singleLine = true,
+                        keyboardOptions = digits, colors = libraryFieldColors(), modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        year, { year = it.filter(Char::isDigit).take(4) }, label = { Text("Année") }, singleLine = true,
+                        keyboardOptions = digits, colors = libraryFieldColors(), modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = title.isNotBlank(), onClick = { onAdd(title, num.toIntOrNull(), year.toIntOrNull()) }) {
+                Text("Ajouter", color = lib.accent)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler", color = lib.inkSoft) } },
+    )
 }
 
 /** Tout ce qui manque, collection par collection. Se met à jour en direct. */
