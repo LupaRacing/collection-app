@@ -40,6 +40,11 @@ data class Member(val uid: String, val name: String)
  * (fusion), donc deux personnes qui cochent en même temps ne s'écrasent pas.
  */
 class Repository {
+    companion object {
+        const val SERIES = "series"
+        const val EXTRAS = "extras"
+    }
+
     private val db = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
 
@@ -161,26 +166,39 @@ class Repository {
             if (snap == null) return@addSnapshotListener
             // Sans « books » : reste d'une couverture écrite pendant qu'on retirait la série.
             trySend(snap.documents.filter { it.contains("books") }.map { doc ->
-                val covers = doc.get("covers") as? Map<*, *> ?: emptyMap<String, Any>()
-                @Suppress("UNCHECKED_CAST")
-                val books = (doc.get("books") as? List<Map<String, Any?>>).orEmpty().map {
-                    val id = it["id"] as? String ?: ""
-                    Book(
-                        id = id,
-                        num = (it["num"] as? Number)?.toInt(),
-                        title = it["title"] as? String ?: "",
-                        year = (it["year"] as? Number)?.toInt(),
-                        type = "",
-                        hero = "",
-                        author = it["author"] as? String ?: "",
-                        isbn = it["isbn"] as? String ?: "",
-                        cover = (covers[id] as? Number)?.toLong(),
-                    )
-                }
-                Series(doc.id, doc.getString("title") ?: doc.id, books)
+                Series(doc.id, doc.getString("title") ?: doc.id, parseBooks(doc))
             }.sortedBy { it.title.lowercase() })
         }
         awaitClose { reg.remove() }
+    }
+
+    // --- Volumes ajoutés à la main aux collections fixes : collections/{code}/extras/{section} { books, covers }
+
+    fun extrasFlow(code: String): Flow<Map<String, List<Book>>> = callbackFlow {
+        val reg = col(code).collection(EXTRAS).addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            trySend(snap.documents.associate { it.id to parseBooks(it) })
+        }
+        awaitClose { reg.remove() }
+    }
+
+    private fun parseBooks(doc: com.google.firebase.firestore.DocumentSnapshot): List<Book> {
+        val covers = doc.get("covers") as? Map<*, *> ?: emptyMap<String, Any>()
+        @Suppress("UNCHECKED_CAST")
+        return (doc.get("books") as? List<Map<String, Any?>>).orEmpty().map {
+            val id = it["id"] as? String ?: ""
+            Book(
+                id = id,
+                num = (it["num"] as? Number)?.toInt(),
+                title = it["title"] as? String ?: "",
+                year = (it["year"] as? Number)?.toInt(),
+                type = "",
+                hero = "",
+                author = it["author"] as? String ?: "",
+                isbn = it["isbn"] as? String ?: "",
+                cover = (covers[id] as? Number)?.toLong(),
+            )
+        }
     }
 
     fun addSeries(code: String, series: Series, who: String) {
@@ -199,15 +217,18 @@ class Repository {
     private fun bookData(b: Book) =
         mapOf("id" to b.id, "num" to b.num, "title" to b.title, "year" to b.year, "author" to b.author, "isbn" to b.isbn)
 
-    /** Remplace la liste des volumes (volume retiré ou ajouté à la main). */
-    fun setSeriesBooks(code: String, seriesId: String, books: List<Book>, who: String, activity: String) {
-        col(code).collection("series").document(seriesId).update("books", books.map(::bookData))
+    /**
+     * Remplace la liste des volumes (volume retiré ou ajouté à la main) d'une série
+     * ([folder] = [SERIES]) ou des ajouts d'une collection fixe ([folder] = [EXTRAS]).
+     */
+    fun setBooks(code: String, folder: String, docId: String, books: List<Book>, who: String, activity: String) {
+        col(code).collection(folder).document(docId).set(mapOf("books" to books.map(::bookData)), SetOptions.merge())
         col(code).collection("activity").document().set(activityData(who, activity))
     }
 
     /** Couverture trouvée pour un volume (champ à part : n'écrase jamais la liste des volumes). */
-    fun setCover(code: String, seriesId: String, bookId: String, cover: Long) {
-        col(code).collection("series").document(seriesId)
+    fun setCover(code: String, folder: String, docId: String, bookId: String, cover: Long) {
+        col(code).collection(folder).document(docId)
             .set(mapOf("covers" to mapOf(bookId to cover)), SetOptions.merge())
     }
 

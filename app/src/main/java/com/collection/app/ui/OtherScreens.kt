@@ -3,6 +3,8 @@ package com.collection.app.ui
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -121,18 +123,24 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                         ProgressRow(section.label, vm.ownedCount(state, section), vm.catalog.books(section).size, spine, Modifier.padding(18.dp))
                     }
                     SearchField(query, { query = it }, "Titre, année, héros…")
-                    OwnedFilterChips(filter, { filter = it }, listOf("Tous", "Possédés", "Manquants"))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            OwnedFilterChips(filter, { filter = it }, listOf("Tous", "Possédés", "Manquants"))
+                        }
+                        androidx.compose.material3.FilledTonalIconButton(
+                            onClick = { addingVolume = true },
+                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = lib.leather,
+                                contentColor = lib.goldBright,
+                            ),
+                        ) { Icon(androidx.compose.material.icons.Icons.Default.Add, "Ajouter un volume") }
+                    }
                 }
             }
             if (series != null) {
                 item {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { addingVolume = true }) {
-                            Text("+ Ajouter un volume", color = lib.accent, fontStyle = FontStyle.Italic)
-                        }
-                        TextButton(onClick = { confirmRemove = true }) {
-                            Text("Retirer la collection", color = lib.inkSoft, fontStyle = FontStyle.Italic)
-                        }
+                    TextButton(onClick = { confirmRemove = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Retirer la collection « ${series.title} »", color = lib.inkSoft, fontStyle = FontStyle.Italic)
                     }
                 }
             }
@@ -170,8 +178,8 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
         )
     }
 
-    if (addingVolume && series != null) {
-        AddVolumeDialog(series.title, onDismiss = { addingVolume = false }) { title, num, year ->
+    if (addingVolume) {
+        AddVolumeDialog(section.label, onDismiss = { addingVolume = false }) { title, num, year ->
             vm.addVolume(section, title, num, year)
             addingVolume = false
         }

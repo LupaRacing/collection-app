@@ -130,6 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _arrivals.value = emptyList()
         _members.value = emptyList()
         catalog.series = emptyList()
+        catalog.extras = emptyMap()
         customCovers = emptyMap()
         coverJob?.cancel()
         listeners = listOf(
@@ -149,6 +150,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 launch {
                     repo.seriesFlow(code).collect {
                         catalog.series = it
+                        findMissingCovers(code)
+                    }
+                }
+                launch {
+                    repo.extrasFlow(code).collect {
+                        catalog.extras = it
                         findMissingCovers(code)
                     }
                 }
@@ -230,8 +237,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         coverJob = viewModelScope.launch {
             val tried = mutableSetOf<String>()
             while (this@AppViewModel.code == code) {
-                val (series, book) = catalog.series.firstNotNullOfOrNull { s ->
-                    s.books.firstOrNull { it.cover == null && it.id !in tried }?.let { s to it }
+                val docs = catalog.series.map { Triple(Repository.SERIES, it.id, it.books) } +
+                    catalog.extras.map { (key, books) -> Triple(Repository.EXTRAS, key, books) }
+                val (folder, docId, book) = docs.firstNotNullOfOrNull { (folder, docId, books) ->
+                    books.firstOrNull { it.cover == null && it.id !in tried }?.let { Triple(folder, docId, it) }
                 } ?: break
                 tried += book.id
                 val cover = try {
@@ -241,7 +250,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: Exception) {
                     break
                 }
-                if (catalog.series.any { it.id == series.id }) repo.setCover(code, series.id, book.id, cover)
+                // La série a pu être retirée entre-temps : ne pas recréer son document.
+                if (folder == Repository.EXTRAS || catalog.series.any { it.id == docId }) repo.setCover(code, folder, docId, book.id, cover)
                 delay(300) // rester discret avec Open Library
             }
         }
@@ -280,17 +290,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun seriesOf(section: Section) = catalog.series.firstOrNull { it.section == section }
 
+    /**
+     * Volumes modifiables d'une collection : toute la série ajoutée par recherche, ou seulement
+     * les ajouts à la main d'une collection fixe (ses volumes embarqués ne se retirent pas).
+     * (dossier Firestore, document, volumes) ; null pour les pièces.
+     */
+    private fun editable(section: Section): Triple<String, String, List<Book>>? = when {
+        seriesOf(section) != null -> seriesOf(section)!!.let { Triple(Repository.SERIES, it.id, it.books) }
+        section.isBooks -> Triple(Repository.EXTRAS, section.key, catalog.extras[section.key].orEmpty())
+        else -> null
+    }
+
+    fun canRemoveVolume(section: Section, id: String) = editable(section)?.third?.any { it.id == id } == true
+
     fun removeVolume(section: Section, id: String) {
         val c = code ?: return
-        val s = seriesOf(section) ?: return
+        val (folder, docId, books) = editable(section) ?: return
+        if (books.none { it.id == id }) return
         val title = catalog.label(section, id)
-        repo.setSeriesBooks(c, s.id, s.books.filter { it.id != id }, userName, "a retiré « $title » de ${s.title}")
+        repo.setBooks(c, folder, docId, books.filter { it.id != id }, userName, "a retiré « $title » de ${section.label}")
         repo.deletePhoto(c, id)
     }
 
     fun addVolume(section: Section, title: String, num: Int?, year: Int?) {
         val c = code ?: return
-        val s = seriesOf(section) ?: return
+        val (folder, docId, books) = editable(section) ?: return
+        val author = catalog.books(section).firstOrNull { it.author.isNotBlank() }?.author
+            ?: if (section == Section.AGATHA) "Agatha Christie" else ""
         val book = Book(
             id = "m${System.currentTimeMillis()}",
             num = num,
@@ -298,9 +324,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             year = year,
             type = "",
             hero = "",
-            author = s.books.firstOrNull { it.author.isNotBlank() }?.author ?: "", // aide à trouver la couverture
+            author = author, // aide à trouver la couverture
         )
-        repo.setSeriesBooks(c, s.id, (s.books + book).sortedWith(volumeOrder), userName, "a ajouté le volume « ${book.title} » à ${s.title}")
+        repo.setBooks(c, folder, docId, (books + book).sortedWith(volumeOrder), userName, "a ajouté le volume « ${book.title} » à ${section.label}")
     }
 
     fun removeSeries(series: Series) {

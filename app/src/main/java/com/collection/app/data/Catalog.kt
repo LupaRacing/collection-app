@@ -75,6 +75,9 @@ class Catalog(
     /** Séries ajoutées par le groupe, tenues à jour depuis Firestore par le ViewModel. */
     var series by mutableStateOf<List<Series>>(emptyList())
 
+    /** Volumes ajoutés à la main aux collections fixes (Bécassine, Agatha), par clé de section. */
+    var extras by mutableStateOf<Map<String, List<Book>>>(emptyMap())
+
     /** Toutes les sections : les fixes puis les séries ajoutées. */
     val sections get() = Section.entries + series.map { it.section }
 
@@ -89,13 +92,15 @@ class Catalog(
     }
 
     fun books(section: Section): List<Book> = when (section) {
-        Section.BECASSINE -> becassine
-        Section.AGATHA -> agatha
+        Section.BECASSINE -> becassine + extras[section.key].orEmpty()
+        Section.AGATHA -> agatha + extras[section.key].orEmpty()
         else -> series.firstOrNull { it.section == section }?.books ?: emptyList()
     }
 
     fun commemo(id: String) = commemoById[id]
-    fun book(id: String) = bookById[id] ?: series.firstNotNullOfOrNull { s -> s.books.firstOrNull { it.id == id } }
+    fun book(id: String) = bookById[id]
+        ?: extras.values.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == id } }
+        ?: series.firstNotNullOfOrNull { s -> s.books.firstOrNull { it.id == id } }
 
     /** Libellé court d'un élément, utilisé dans l'activité et les messages. */
     fun label(section: Section, id: String): String = when (section) {

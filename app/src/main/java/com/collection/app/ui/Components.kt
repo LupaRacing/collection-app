@@ -300,7 +300,7 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (vm.seriesOf(section) != null) {
+                if (vm.canRemoveVolume(section, id)) {
                     TextButton(onClick = { confirmRemoveVolume = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text("Retirer ce volume de la collection", color = lib.inkSoft)
                     }
