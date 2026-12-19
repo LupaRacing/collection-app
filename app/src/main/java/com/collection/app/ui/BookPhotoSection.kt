@@ -39,6 +39,68 @@ import com.collection.app.data.Section
 import kotlinx.coroutines.launch
 import java.io.File
 
+/**
+ * « Couverture » : chercher l'image sur Google Images (dans le navigateur), puis la choisir
+ * dans la galerie. Elle remplace la couverture trouvée automatiquement, pour tout le groupe.
+ */
+@Composable
+fun CoverChooser(vm: AppViewModel, section: Section, id: String, title: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val custom = vm.customCovers[id] != null
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        error = null
+        scope.launch {
+            if (!vm.saveCustomCover(section, id, uri)) error = "Impossible de lire cette image."
+            busy = false
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Couverture", style = MaterialTheme.typography.titleMedium)
+        if (busy) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = lib.gold, strokeWidth = 2.dp)
+                Text("  Enregistrement…", style = MaterialTheme.typography.bodySmall, color = lib.inkSoft)
+            }
+        } else {
+            Text(
+                "Cherchez l'image, enregistrez-la sur le téléphone, puis choisissez-la dans la galerie.",
+                style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                color = lib.inkSoft,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val border = BorderStroke(1.dp, lib.gold)
+                val colors = ButtonDefaults.outlinedButtonColors(contentColor = lib.accent)
+                OutlinedButton(
+                    onClick = {
+                        val q = Uri.encode("$title ${section.label} couverture")
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?tbm=isch&q=$q")))
+                    },
+                    border = border,
+                    colors = colors,
+                ) { Text("Google Images") }
+                OutlinedButton(
+                    onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    border = border,
+                    colors = colors,
+                ) { Text("Choisir") }
+            }
+            if (custom) {
+                TextButton(onClick = { vm.deleteCustomCover(id) }) {
+                    Text("Revenir à la couverture automatique", color = lib.inkSoft)
+                }
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
 /** « Notre exemplaire » : photo du livre possédé, prise avec l'appareil ou choisie dans la galerie. */
 @Composable
 fun BookPhotoSection(vm: AppViewModel, section: Section, id: String) {

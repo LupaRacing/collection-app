@@ -85,6 +85,9 @@ object CoinImages {
         return "$id.webp".takeIf { it in files }?.let { "covers/$it" }
     }
 
+    fun memory(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
+
     /** Couverture Open Library d'une série ajoutée, gardée sur le téléphone après le 1er téléchargement. */
     suspend fun remoteCover(context: Context, coverId: Long): ImageBitmap? = withContext(Dispatchers.IO) {
         val key = "ol/$coverId"
@@ -198,10 +201,21 @@ fun BookCover(
     spine: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
     coverId: Long? = null,
+    customStamp: Long? = null,
+    loadCustom: suspend () -> ImageBitmap? = { null },
 ) {
     val context = LocalContext.current
-    var bitmap by remember(id, coverId) { mutableStateOf(CoinImages.coverFile(context, id)?.let { CoinImages.bitmap(context, it) }) }
-    LaunchedEffect(id, coverId) {
+    // Priorité : couverture choisie à la main > couverture embarquée > Open Library.
+    val asset = remember(id) { CoinImages.coverFile(context, id)?.let { CoinImages.bitmap(context, it) } }
+    var bitmap by remember(id, coverId, customStamp) {
+        mutableStateOf(customStamp?.let { CoinImages.memory("custom/$id/$it") } ?: asset)
+    }
+    LaunchedEffect(id, coverId, customStamp) {
+        if (customStamp != null) {
+            val key = "custom/$id/$customStamp"
+            if (CoinImages.memory(key) != null) return@LaunchedEffect
+            loadCustom()?.let { CoinImages.put(key, it); bitmap = it; return@LaunchedEffect }
+        }
         if (bitmap == null && coverId != null && coverId > 0) bitmap = CoinImages.remoteCover(context, coverId)
     }
     val shown = bitmap

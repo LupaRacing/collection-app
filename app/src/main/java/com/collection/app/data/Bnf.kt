@@ -25,6 +25,7 @@ object Bnf {
         val seriesId: String,
         val seriesTitle: String,
         val num: Int?,
+        val isbn: String,
     )
 
     /** Séries dont des volumes ont [query] dans leur titre, avec leurs volumes (sans doublons d'éditions). */
@@ -50,11 +51,14 @@ object Bnf {
         }.sortedByDescending { it.count }.take(8)
     }
 
-    /** Une édition par titre : celle qui a un numéro, sinon la plus ancienne. */
+    /** Une édition par titre : celle qui a un numéro, sinon la plus ancienne ; ISBN de la plus récente qui en a un. */
     private fun volumes(recs: List<Record>): List<Book> =
         recs.groupBy { Covers.words(it.title) }.values
-            .map { same -> same.sortedWith(compareBy<Record>({ it.num == null }, { it.year ?: Int.MAX_VALUE })).first() }
-            .map { Book(id = "bnf${it.id}", num = it.num, title = it.title, year = it.year, type = "", hero = "", author = it.author) }
+            .map { same ->
+                val r = same.sortedWith(compareBy<Record>({ it.num == null }, { it.year ?: Int.MAX_VALUE })).first()
+                val isbn = same.filter { it.isbn.length >= 10 }.maxByOrNull { it.year ?: 0 }?.isbn.orEmpty()
+                Book(id = "bnf${r.id}", num = r.num, title = r.title, year = r.year, type = "", hero = "", author = r.author, isbn = isbn)
+            }
             .sortedWith(volumeOrder)
 
     private fun fetch(cql: String, start: Int): Pair<List<Record>, Int> {
@@ -114,6 +118,7 @@ object Bnf {
             seriesId = seriesId,
             seriesTitle = this["461t"]?.trimEnd('.', ' ') ?: title,
             num = this["461v"]?.let { Regex("\\d+").find(it)?.value?.toInt() },
+            isbn = this["010a"]?.filter { it.isDigit() || it == 'X' || it == 'x' }.orEmpty(),
         )
     }
 }

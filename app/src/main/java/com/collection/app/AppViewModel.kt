@@ -134,6 +134,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _arrivals.value = emptyList()
         _members.value = emptyList()
         catalog.series = emptyList()
+        customCovers = emptyMap()
         coverJob?.cancel()
         listeners = listOf(
             viewModelScope.launch {
@@ -148,6 +149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 launch { repo.membersFlow(code).collect { _members.value = it } }
                 launch { repo.collectionNameFlow(code).collect { _collectionName.value = it } }
+                launch { repo.customCoversFlow(code).collect { customCovers = it } }
                 launch {
                     repo.seriesFlow(code).collect {
                         catalog.series = it
@@ -237,7 +239,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } ?: break
                 tried += book.id
                 val cover = try {
-                    Covers.find(book.title, book.author)
+                    Covers.find(book.title, book.author, book.isbn)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -247,6 +249,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(300) // rester discret avec Open Library
             }
         }
+    }
+
+    // --- Couvertures choisies à la main (prioritaires sur celles trouvées automatiquement)
+
+    /** idLivre -> date du choix ; la date sert de clé de cache (nouvelle image = nouvelle date). */
+    var customCovers by mutableStateOf<Map<String, Long>>(emptyMap())
+        private set
+
+    suspend fun loadCustomCover(id: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        val c = code ?: return@withContext null
+        runCatching { repo.loadCustomCover(c, id) }.getOrNull()
+            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+
+    /** Renvoie false si l'image est illisible. */
+    suspend fun saveCustomCover(section: Section, id: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val c = code ?: return@withContext false
+        val bytes = runCatching { PhotoTools.compress(getApplication(), uri, maxSide = 600) }.getOrNull() ?: return@withContext false
+        repo.saveCustomCover(c, id, bytes, userName, catalog.label(section, id))
+        true
+    }
+
+    fun deleteCustomCover(id: String) {
+        val c = code ?: return
+        repo.deleteCustomCover(c, id)
     }
 
     fun seriesOf(section: Section) = catalog.series.firstOrNull { it.section == section }

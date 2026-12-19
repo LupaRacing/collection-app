@@ -229,7 +229,8 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                     sectionColor(catalog.sections.indexOf(section).coerceAtLeast(2)),
                     Modifier.size(width = 130.dp, height = 180.dp),
                     catalog.book(id)?.cover,
-                )
+                    vm.customCovers[id],
+                ) { vm.loadCustomCover(id) }
             }
         },
         title = { Text(title, textAlign = TextAlign.Center) },
@@ -257,6 +258,7 @@ fun ItemDialog(vm: AppViewModel, section: Section, id: String, onDismiss: () -> 
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (section.isBooks) CoverChooser(vm, section, id, title)
                 if (item.owned && section.isBooks) {
                     BookPhotoSection(vm, section, id)
                 }

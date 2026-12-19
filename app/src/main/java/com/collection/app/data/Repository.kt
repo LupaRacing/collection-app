@@ -173,6 +173,7 @@ class Repository {
                         type = "",
                         hero = "",
                         author = it["author"] as? String ?: "",
+                        isbn = it["isbn"] as? String ?: "",
                         cover = (covers[id] as? Number)?.toLong(),
                     )
                 }
@@ -196,7 +197,7 @@ class Repository {
     }
 
     private fun bookData(b: Book) =
-        mapOf("id" to b.id, "num" to b.num, "title" to b.title, "year" to b.year, "author" to b.author)
+        mapOf("id" to b.id, "num" to b.num, "title" to b.title, "year" to b.year, "author" to b.author, "isbn" to b.isbn)
 
     /** Remplace la liste des volumes (volume retiré ou ajouté à la main). */
     fun setSeriesBooks(code: String, seriesId: String, books: List<Book>, who: String, activity: String) {
@@ -219,6 +220,34 @@ class Repository {
         series.books.forEach { deletePhoto(code, it.id) }
         col(code).collection("activity").document()
             .set(activityData(who, "a retiré la collection « ${series.title} »"))
+    }
+
+    // --- Couvertures choisies à la main : collections/{code}/covers/{idLivre} { data },
+    //     plus un index léger dans le document principal (customCovers.{idLivre} = date)
+    //     pour savoir lesquelles existent sans télécharger les images.
+
+    fun customCoversFlow(code: String): Flow<Map<String, Long>> = callbackFlow {
+        val reg = col(code).addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            val m = snap.get("customCovers") as? Map<*, *> ?: emptyMap<String, Any>()
+            trySend(m.mapNotNull { (k, v) -> (k as? String)?.let { id -> (v as? Number)?.let { id to it.toLong() } } }.toMap())
+        }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun loadCustomCover(code: String, id: String): ByteArray? =
+        col(code).collection("covers").document(id).get().await().getBlob("data")?.toBytes()
+
+    fun saveCustomCover(code: String, id: String, bytes: ByteArray, who: String, label: String) {
+        col(code).collection("covers").document(id)
+            .set(mapOf("data" to com.google.firebase.firestore.Blob.fromBytes(bytes), "by" to who, "at" to FieldValue.serverTimestamp()))
+        col(code).set(mapOf("customCovers" to mapOf(id to System.currentTimeMillis())), SetOptions.merge())
+        col(code).collection("activity").document().set(activityData(who, "a choisi la couverture de $label"))
+    }
+
+    fun deleteCustomCover(code: String, id: String) {
+        col(code).collection("covers").document(id).delete()
+        col(code).update(com.google.firebase.firestore.FieldPath.of("customCovers", id), FieldValue.delete())
     }
 
     // --- Photos de nos exemplaires (livres), une entrée par livre : collections/{code}/photos/{id}

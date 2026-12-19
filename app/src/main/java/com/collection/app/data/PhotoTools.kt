@@ -10,10 +10,11 @@ import java.io.ByteArrayOutputStream
 
 /** Prépare une photo pour la base partagée : bien orientée, réduite et compressée (≈ 150 Ko). */
 object PhotoTools {
-    private const val MAX_SIDE = 1000
     private const val MAX_BYTES = 600_000 // une entrée Firestore est limitée à 1 Mo
 
-    fun compress(context: Context, uri: Uri): ByteArray? {
+    /** [maxSide] : 1000 px pour une photo d'exemplaire, moins pour une couverture (affichée en petit). */
+    fun compress(context: Context, uri: Uri, maxSide: Int = 1000): ByteArray? {
+        val MAX_SIDE = maxSide
         val cr = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         // En mode « dimensions seulement », decodeStream renvoie toujours null : on lit outWidth/outHeight.

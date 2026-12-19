@@ -16,9 +16,17 @@ object Covers {
      * Id de couverture d'un volume : une édition française de préférence (sinon la couverture
      * de l'œuvre, parfois étrangère) ; 0 si rien n'est trouvé.
      */
-    suspend fun find(title: String, author: String): Long = withContext(Dispatchers.IO) {
-        // L'auteur indiqué par Wikidata est parfois faux : 2e essai sur le titre seul.
-        (if (author.isNotBlank()) search(title, author) else 0L).takeIf { it > 0 } ?: search(title, null)
+    suspend fun find(title: String, author: String, isbn: String = ""): Long = withContext(Dispatchers.IO) {
+        byIsbn(isbn).takeIf { it > 0 }
+            // L'auteur indiqué par Wikidata est parfois faux : 2e essai sur le titre seul.
+            ?: (if (author.isNotBlank()) search(title, author) else 0L).takeIf { it > 0 }
+            ?: search(title, null)
+    }
+
+    /** Couverture de l'édition exacte ; 0 si Open Library ne connaît pas cet ISBN (réponse 404). */
+    private fun byIsbn(isbn: String): Long {
+        if (isbn.isBlank()) return 0L
+        return runCatching { firstCover(json("https://openlibrary.org/isbn/$isbn.json")) }.getOrDefault(0L)
     }
 
     private fun search(title: String, author: String?): Long {
