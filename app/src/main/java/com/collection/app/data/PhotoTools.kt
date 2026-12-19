@@ -12,6 +12,41 @@ import java.io.ByteArrayOutputStream
 object PhotoTools {
     private const val MAX_BYTES = 600_000 // une entrée Firestore est limitée à 1 Mo
 
+    private const val MAX_DOWNLOAD = 15_000_000
+
+    /**
+     * Image choisie dans Google Images (adresse web, ou vignette intégrée « data:…;base64 »),
+     * copiée dans un fichier temporaire pour passer ensuite par [compress]. Null si illisible.
+     */
+    fun fetch(context: Context, url: String): Uri? = runCatching {
+        val bytes = when {
+            url.startsWith("data:image/") && url.contains(";base64,") ->
+                android.util.Base64.decode(url.substringAfter(";base64,"), android.util.Base64.DEFAULT)
+            url.startsWith("https://") || url.startsWith("http://") -> {
+                val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) CollectionApp")
+                }
+                if (conn.responseCode != java.net.HttpURLConnection.HTTP_OK) return null
+                conn.inputStream.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > MAX_DOWNLOAD) return null // pas une simple couverture
+                    }
+                    out.toByteArray()
+                }
+            }
+            else -> return null // file:, content:, javascript:… : refusés
+        }
+        val file = java.io.File(context.cacheDir, "photos/picked").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
+        Uri.fromFile(file)
+    }.getOrNull()
+
     /** [maxSide] : 1000 px pour une photo d'exemplaire, moins pour une couverture (affichée en petit). */
     fun compress(context: Context, uri: Uri, maxSide: Int = 1000): ByteArray? {
         val MAX_SIDE = maxSide

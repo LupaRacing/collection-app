@@ -34,30 +34,49 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.collection.app.AppViewModel
 import com.collection.app.data.Section
 import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * « Couverture » : chercher l'image sur Google Images (dans le navigateur), puis la choisir
- * dans la galerie. Elle remplace la couverture trouvée automatiquement, pour tout le groupe.
+ * « Couverture » : Google Images ouvert dans l'appli (appui long sur une image pour la prendre),
+ * ou une image de la galerie. Elle remplace la couverture trouvée automatiquement, pour tout le groupe.
  */
 @Composable
 fun CoverChooser(vm: AppViewModel, section: Section, id: String, title: String) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
     val custom = vm.customCovers[id] != null
 
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun save(block: suspend () -> Boolean) {
         busy = true
         error = null
         scope.launch {
-            if (!vm.saveCustomCover(section, id, uri)) error = "Impossible de lire cette image."
+            if (!block()) error = "Impossible de récupérer cette image. Essayez-en une autre."
             busy = false
+        }
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) save { vm.saveCustomCover(section, id, uri) }
+    }
+
+    if (searching) {
+        ImageSearchDialog("$title ${section.label} couverture", onDismiss = { searching = false }) { url ->
+            searching = false
+            save { vm.saveCustomCoverFromWeb(section, id, url) }
         }
     }
 
@@ -69,22 +88,10 @@ fun CoverChooser(vm: AppViewModel, section: Section, id: String, title: String) 
                 Text("  Enregistrement…", style = MaterialTheme.typography.bodySmall, color = lib.inkSoft)
             }
         } else {
-            Text(
-                "Cherchez l'image, enregistrez-la sur le téléphone, puis choisissez-la dans la galerie.",
-                style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
-                color = lib.inkSoft,
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val border = BorderStroke(1.dp, lib.gold)
                 val colors = ButtonDefaults.outlinedButtonColors(contentColor = lib.accent)
-                OutlinedButton(
-                    onClick = {
-                        val q = Uri.encode("$title ${section.label} couverture")
-                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?tbm=isch&q=$q")))
-                    },
-                    border = border,
-                    colors = colors,
-                ) { Text("Google Images") }
+                OutlinedButton(onClick = { searching = true }, border = border, colors = colors) { Text("Google Images") }
                 OutlinedButton(
                     onClick = { pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     border = border,
@@ -98,6 +105,61 @@ fun CoverChooser(vm: AppViewModel, section: Section, id: String, title: String) 
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/**
+ * Google Images en plein écran, dans l'appli. Un appui long sur une image donne son adresse
+ * (celle de l'original si l'image a d'abord été agrandie, sinon la vignette), puis confirmation.
+ */
+@Composable
+private fun ImageSearchDialog(query: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var candidate by remember { mutableStateOf<String?>(null) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(lib.card)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Touchez une image pour l'agrandir, puis appui long dessus pour la prendre.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                    color = lib.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDismiss) { Text("Fermer", color = lib.accent) }
+            }
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true // Google Images ne marche pas sans
+                        settings.domStorageEnabled = true
+                        webViewClient = WebViewClient() // reste dans l'appli au lieu d'ouvrir le navigateur
+                        setOnLongClickListener {
+                            val hit = hitTestResult
+                            val isImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                            if (isImage && !hit.extra.isNullOrBlank()) {
+                                candidate = hit.extra
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        loadUrl("https://www.google.com/search?tbm=isch&q=" + Uri.encode(query))
+                    }
+                },
+                onRelease = { it.destroy() },
+            )
+        }
+    }
+    candidate?.let { url ->
+        AlertDialog(
+            onDismissRequest = { candidate = null },
+            containerColor = lib.card,
+            title = { Text("Utiliser comme couverture ?") },
+            text = { Text("L'image sera la couverture de ce volume pour tout le groupe.") },
+            confirmButton = { TextButton(onClick = { candidate = null; onPick(url) }) { Text("Oui", color = lib.accent) } },
+            dismissButton = { TextButton(onClick = { candidate = null }) { Text("Non", color = lib.inkSoft) } },
+        )
     }
 }
 

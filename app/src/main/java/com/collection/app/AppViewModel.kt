@@ -267,6 +267,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         true
     }
 
+    /** Image touchée dans Google Images (voir [PhotoTools.fetch]) ; false si illisible. */
+    suspend fun saveCustomCoverFromWeb(section: Section, id: String, url: String): Boolean {
+        val uri = withContext(Dispatchers.IO) { PhotoTools.fetch(getApplication(), url) } ?: return false
+        return saveCustomCover(section, id, uri)
+    }
+
     fun deleteCustomCover(id: String) {
         val c = code ?: return
         repo.deleteCustomCover(c, id)
