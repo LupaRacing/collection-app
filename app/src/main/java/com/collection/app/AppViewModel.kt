@@ -122,10 +122,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putLong(lastSeenKey(), maxOf(latest, prefs.getLong(lastSeenKey(), 0L))).apply()
     }
 
-    init {
-        code?.let { startListening(it) }
-    }
-
     private fun startListening(code: String) {
         listeners.forEach { it.cancel() }
         _state.value = emptyMap()
@@ -367,5 +363,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setText(section: Section, id: String, field: String, value: String) {
         val c = code ?: return
         repo.setText(c, section, id, field, value.trim())
+    }
+
+    // En dernier : startListening touche des propriétés déclarées partout dans la classe, qui ne
+    // sont initialisées qu'une fois leur ligne atteinte (sinon plantage au démarrage, cf. 2.1).
+    init {
+        code?.let { startListening(it) }
     }
 }
