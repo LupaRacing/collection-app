@@ -16,7 +16,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import com.collection.app.data.Covers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.LaunchedEffect
@@ -88,16 +87,18 @@ object CoinImages {
     fun memory(key: String): ImageBitmap? = cache.get(key)
     fun put(key: String, bmp: ImageBitmap) { cache.put(key, bmp) }
 
-    /** Couverture Open Library d'une série ajoutée, gardée sur le téléphone après le 1er téléchargement. */
-    suspend fun remoteCover(context: Context, coverId: Long): ImageBitmap? = withContext(Dispatchers.IO) {
-        val key = "ol/$coverId"
+    /** Couverture trouvée en ligne (Open Library, Google Books), gardée sur le téléphone après le 1er téléchargement. */
+    suspend fun remoteCover(context: Context, url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        val key = "web/$url"
         cache.get(key)?.let { return@withContext it }
-        val file = java.io.File(context.cacheDir, "covers/$coverId.jpg")
+        val name = java.security.MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val file = java.io.File(context.cacheDir, "covers/$name.jpg")
         if (!file.exists()) {
             val ok = runCatching {
                 file.parentFile!!.mkdirs()
                 val tmp = java.io.File(file.path + ".part")
-                val conn = java.net.URL(Covers.url(coverId)).openConnection().apply { connectTimeout = 15_000; readTimeout = 30_000 }
+                val conn = java.net.URL(url).openConnection().apply { connectTimeout = 15_000; readTimeout = 30_000 }
                 conn.getInputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
                 tmp.renameTo(file)
             }.getOrDefault(false)
@@ -200,23 +201,23 @@ fun BookCover(
     owned: Boolean,
     spine: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
-    coverId: Long? = null,
+    coverUrl: String? = null,
     customStamp: Long? = null,
     loadCustom: suspend () -> ImageBitmap? = { null },
 ) {
     val context = LocalContext.current
     // Priorité : couverture choisie à la main > couverture embarquée > Open Library.
     val asset = remember(id) { CoinImages.coverFile(context, id)?.let { CoinImages.bitmap(context, it) } }
-    var bitmap by remember(id, coverId, customStamp) {
+    var bitmap by remember(id, coverUrl, customStamp) {
         mutableStateOf(customStamp?.let { CoinImages.memory("custom/$id/$it") } ?: asset)
     }
-    LaunchedEffect(id, coverId, customStamp) {
+    LaunchedEffect(id, coverUrl, customStamp) {
         if (customStamp != null) {
             val key = "custom/$id/$customStamp"
             if (CoinImages.memory(key) != null) return@LaunchedEffect
             loadCustom()?.let { CoinImages.put(key, it); bitmap = it; return@LaunchedEffect }
         }
-        if (bitmap == null && coverId != null && coverId > 0) bitmap = CoinImages.remoteCover(context, coverId)
+        if (bitmap == null && !coverUrl.isNullOrBlank()) bitmap = CoinImages.remoteCover(context, coverUrl)
     }
     val shown = bitmap
     val (p, pop) = rememberOwnedAnim(owned)

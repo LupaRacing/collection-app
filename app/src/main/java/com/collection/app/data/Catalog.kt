@@ -53,8 +53,8 @@ data class Book(
     val author: String = "",
     /** ISBN de l'édition (séries venant de la BnF) : trouve la couverture plus sûrement que le titre. */
     val isbn: String = "",
-    /** Séries ajoutées : id de couverture Open Library ; 0 = introuvable, null = pas encore cherchée. */
-    val cover: Long? = null,
+    /** Volumes ajoutés : adresse de la couverture trouvée ; "" = introuvable, null = pas encore cherchée. */
+    val cover: String? = null,
 )
 
 /**

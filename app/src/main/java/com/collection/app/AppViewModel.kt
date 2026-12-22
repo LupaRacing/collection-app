@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** Message affiché en bas de l'écran après une action, avec possibilité d'annuler. */
 data class UndoMessage(val text: String, val undo: () -> Unit)
@@ -228,6 +229,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var coverJob: Job? = null
 
+    /** Vrai pendant la recherche automatique : le mode « Compléter » attend qu'elle ait fini. */
+    var searchingCovers by mutableStateOf(false)
+        private set
+
     /**
      * Cherche en arrière-plan les couvertures pas encore cherchées et les enregistre pour tout
      * le groupe. Hors ligne, s'arrête et reprendra à la prochaine mise à jour des séries.
@@ -235,6 +240,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun findMissingCovers(code: String) {
         if (coverJob?.isActive == true) return
         coverJob = viewModelScope.launch {
+            searchingCovers = true
+            try { searchCovers(code) } finally { searchingCovers = false }
+        }
+    }
+
+    private suspend fun searchCovers(code: String) {
             val tried = mutableSetOf<String>()
             while (this@AppViewModel.code == code) {
                 val docs = catalog.series.map { Triple(Repository.SERIES, it.id, it.books) } +
@@ -254,7 +265,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (folder == Repository.EXTRAS || catalog.series.any { it.id == docId }) repo.setCover(code, folder, docId, book.id, cover)
                 delay(300) // rester discret avec Open Library
             }
-        }
     }
 
     // --- Couvertures choisies à la main (prioritaires sur celles trouvées automatiquement)
@@ -281,6 +291,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun saveCustomCoverFromWeb(section: Section, id: String, url: String): Boolean {
         val uri = withContext(Dispatchers.IO) { PhotoTools.fetch(getApplication(), url) } ?: return false
         return saveCustomCover(section, id, uri)
+    }
+
+    // PhotoTools.fetch écrit toujours le même fichier : une image à la fois.
+    private val webSaves = kotlinx.coroutines.sync.Mutex()
+
+    /** Mode « Compléter » : enregistre sans bloquer l'écran, prévient seulement en cas d'échec. */
+    fun saveCoverInBackground(section: Section, id: String, url: String) {
+        viewModelScope.launch {
+            val ok = webSaves.withLock { saveCustomCoverFromWeb(section, id, url) }
+            if (!ok) android.widget.Toast.makeText(getApplication(), "Image illisible pour « ${catalog.label(section, id)} »", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     fun deleteCustomCover(id: String) {

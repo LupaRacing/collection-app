@@ -39,7 +39,8 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -74,8 +75,7 @@ fun CoverChooser(vm: AppViewModel, section: Section, id: String, title: String) 
     }
 
     if (searching) {
-        ImageSearchDialog("$title ${section.label} couverture", onDismiss = { searching = false }) { url ->
-            searching = false
+        ImageSearchDialog(listOf(CoverTarget(id, title, coverQuery(title, section))), onDismiss = { searching = false }) { _, url ->
             save { vm.saveCustomCoverFromWeb(section, id, url) }
         }
     }
@@ -108,22 +108,48 @@ fun CoverChooser(vm: AppViewModel, section: Section, id: String, title: String) 
     }
 }
 
+/** Un volume dont on cherche la couverture dans Google Images. */
+data class CoverTarget(val id: String, val label: String, val query: String)
+
+fun coverQuery(title: String, section: Section) = "$title ${section.label} couverture"
+
 /**
- * Google Images en plein écran, dans l'appli. Un appui long sur une image donne son adresse
- * (celle de l'original si l'image a d'abord été agrandie, sinon la vignette), puis confirmation.
+ * Google Images en plein écran, dans l'appli, pour un ou plusieurs volumes à la suite.
+ * Un appui long sur une image la prend (l'original si l'image a d'abord été agrandie,
+ * sinon la vignette) et passe au volume suivant ; la fenêtre se ferme après le dernier.
  */
 @Composable
-private fun ImageSearchDialog(query: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    var candidate by remember { mutableStateOf<String?>(null) }
+fun ImageSearchDialog(targets: List<CoverTarget>, onDismiss: () -> Unit, onPick: (CoverTarget, String) -> Unit) {
+    var index by remember { mutableIntStateOf(0) }
+    val target = targets.getOrNull(index)
+    LaunchedEffect(target) { if (target == null) onDismiss() }
+    if (target == null) return
+    val many = targets.size > 1
+    fun next() {
+        index++
+    }
+    // Lu par l'écouteur d'appui long, créé une seule fois avec la WebView.
+    val onLongPress by rememberUpdatedState { url: String -> onPick(target, url); next() }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(lib.card)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Touchez une image pour l'agrandir, puis appui long dessus pour la prendre.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
-                    color = lib.ink,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    if (many) {
+                        Text(
+                            "${index + 1} / ${targets.size} · ${target.label}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = lib.ink,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        "Touchez une image pour l'agrandir, puis appui long dessus pour la prendre.",
+                        style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+                        color = lib.inkSoft,
+                    )
+                }
+                if (many) TextButton(onClick = ::next) { Text("Passer", color = lib.inkSoft) }
                 TextButton(onClick = onDismiss) { Text("Fermer", color = lib.accent) }
             }
             AndroidView(
@@ -137,29 +163,26 @@ private fun ImageSearchDialog(query: String, onDismiss: () -> Unit, onPick: (Str
                             val hit = hitTestResult
                             val isImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
                                 hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                            if (isImage && !hit.extra.isNullOrBlank()) {
-                                candidate = hit.extra
+                            val url = hit.extra
+                            if (isImage && !url.isNullOrBlank()) {
+                                onLongPress(url)
                                 true
                             } else {
                                 false
                             }
                         }
-                        loadUrl("https://www.google.com/search?tbm=isch&q=" + Uri.encode(query))
+                    }
+                },
+                // Nouvelle recherche à chaque volume ; la WebView (et l'acceptation des cookies) est gardée.
+                update = { web ->
+                    if (web.tag != target.query) {
+                        web.tag = target.query
+                        web.loadUrl("https://www.google.com/search?tbm=isch&q=" + Uri.encode(target.query))
                     }
                 },
                 onRelease = { it.destroy() },
             )
         }
-    }
-    candidate?.let { url ->
-        AlertDialog(
-            onDismissRequest = { candidate = null },
-            containerColor = lib.card,
-            title = { Text("Utiliser comme couverture ?") },
-            text = { Text("L'image sera la couverture de ce volume pour tout le groupe.") },
-            confirmButton = { TextButton(onClick = { candidate = null; onPick(url) }) { Text("Oui", color = lib.accent) } },
-            dismissButton = { TextButton(onClick = { candidate = null }) { Text("Non", color = lib.inkSoft) } },
-        )
     }
 }
 

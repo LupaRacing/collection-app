@@ -39,7 +39,7 @@ object Bnf {
             start += PAGE
             if (start > total) break
         }
-        records.groupBy { it.seriesId }.map { (seriesId, recs) ->
+        records.filter { it.seriesId.isNotEmpty() }.groupBy { it.seriesId }.map { (seriesId, recs) ->
             val books = volumes(recs)
             Wikidata.Found(
                 id = "bnf$seriesId",
@@ -49,6 +49,21 @@ object Bnf {
                 volumes = books,
             )
         }.sortedByDescending { it.count }.take(8)
+    }
+
+    /**
+     * ISBN des éditions françaises d'un livre (les plus récentes d'abord), pour trouver sa
+     * couverture quand Wikidata n'en donne pas. Titre exact exigé ; auteur filtré par son nom.
+     */
+    fun isbns(title: String, author: String): List<String> {
+        val lastName = author.split(' ').lastOrNull { it.length > 1 }.orEmpty()
+        val cql = "bib.title all \"${title.replace("\"", " ")}\" and bib.doctype any \"a\"" +
+            if (lastName.isNotEmpty()) " and bib.author all \"${lastName.replace("\"", " ")}\"" else ""
+        val wanted = Covers.words(title)
+        return fetch(cql, 1, pageSize = 20).first
+            .filter { it.isbn.length >= 10 && Covers.words(it.title) == wanted }
+            .sortedByDescending { it.year ?: 0 }
+            .map { it.isbn }.distinct().take(3)
     }
 
     /** Une édition par titre : celle qui a un numéro, sinon la plus ancienne ; ISBN de la plus récente qui en a un. */
@@ -61,9 +76,9 @@ object Bnf {
             }
             .sortedWith(volumeOrder)
 
-    private fun fetch(cql: String, start: Int): Pair<List<Record>, Int> {
+    private fun fetch(cql: String, start: Int, pageSize: Int = PAGE): Pair<List<Record>, Int> {
         val url = "https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=unimarcXchange" +
-            "&maximumRecords=$PAGE&startRecord=$start&query=${Wikidata.enc(cql)}"
+            "&maximumRecords=$pageSize&startRecord=$start&query=${Wikidata.enc(cql)}"
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
@@ -108,7 +123,7 @@ object Bnf {
     }
 
     private fun Map<String, String>.toRecord(): Record? {
-        val seriesId = this["4610"] ?: return null // sans série : inutilisable pour regrouper
+        val seriesId = this["4610"].orEmpty() // vide : notice hors série
         val title = this["200a"] ?: return null
         return Record(
             id = this["001"]?.filter { it.isLetterOrDigit() } ?: title.hashCode().toString(),

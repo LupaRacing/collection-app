@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,8 +17,14 @@ android {
         minSdk = 26
         targetSdk = 35
         // Le versionCode sert de numéro de release GitHub (tag "v21"…) pour la mise à jour auto.
-        versionCode = 31
-        versionName = "2.4"
+        versionCode = 32
+        versionName = "2.5"
+
+        // Clé Google Books (couvertures), dans local.properties : googleBooksKey=… (jamais commitée).
+        val local = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+        }
+        buildConfigField("String", "GOOGLE_BOOKS_KEY", "\"${local.getProperty("googleBooksKey", "")}\"")
     }
 
     signingConfigs {
@@ -48,6 +56,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

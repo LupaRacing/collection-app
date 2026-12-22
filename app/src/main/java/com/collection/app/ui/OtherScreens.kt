@@ -114,6 +114,13 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
         }
     }
 
+    val context = LocalContext.current
+    var completing by remember { mutableStateOf<List<CoverTarget>>(emptyList()) }
+    // Sans couverture : ni choisie, ni livrée avec l'appli, ni trouvée en ligne.
+    val missingCovers = vm.catalog.books(section).filter { b ->
+        vm.customCovers[b.id] == null && b.cover.isNullOrEmpty() && CoinImages.coverFile(context, b.id) == null
+    }.map { CoverTarget(it.id, (it.num?.let { n -> "$n. " } ?: "") + it.title, coverQuery(it.title, section)) }
+
     Column(Modifier.fillMaxSize()) {
         LibraryTabs(tab, bookSections.map { it.label }, scrollable = bookSections.size > 2) { vm.booksSection = bookSections[it] }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -134,6 +141,22 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                                 contentColor = lib.goldBright,
                             ),
                         ) { Icon(androidx.compose.material.icons.Icons.Default.Add, "Ajouter un volume") }
+                    }
+                }
+            }
+            if (missingCovers.isNotEmpty()) {
+                item {
+                    if (vm.searchingCovers) {
+                        Text(
+                            "Recherche des couvertures en cours…",
+                            color = lib.inkSoft,
+                            fontStyle = FontStyle.Italic,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        )
+                    } else {
+                        TextButton(onClick = { completing = missingCovers }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Compléter les couvertures manquantes (${missingCovers.size})", color = lib.accent)
+                        }
                     }
                 }
             }
@@ -176,6 +199,12 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler", color = lib.inkSoft) } },
         )
+    }
+
+    if (completing.isNotEmpty()) {
+        ImageSearchDialog(completing, onDismiss = { completing = emptyList() }) { target, url ->
+            vm.saveCoverInBackground(section, target.id, url)
+        }
     }
 
     if (addingVolume) {

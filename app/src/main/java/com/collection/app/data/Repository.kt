@@ -196,7 +196,12 @@ class Repository {
                 hero = "",
                 author = it["author"] as? String ?: "",
                 isbn = it["isbn"] as? String ?: "",
-                cover = (covers[id] as? Number)?.toLong(),
+                cover = when (val c = covers[id]) {
+                    is String -> c
+                    // Avant la 2.5 : id Open Library ; 0 (introuvable) est recherché à nouveau avec les nouvelles sources.
+                    is Number -> c.toLong().takeIf { it > 0 }?.let { Covers.openLibraryUrl(it) }
+                    else -> null
+                },
             )
         }
     }
@@ -227,7 +232,7 @@ class Repository {
     }
 
     /** Couverture trouvée pour un volume (champ à part : n'écrase jamais la liste des volumes). */
-    fun setCover(code: String, folder: String, docId: String, bookId: String, cover: Long) {
+    fun setCover(code: String, folder: String, docId: String, bookId: String, cover: String) {
         col(code).collection(folder).document(docId)
             .set(mapOf("covers" to mapOf(bookId to cover)), SetOptions.merge())
     }
