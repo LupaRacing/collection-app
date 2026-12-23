@@ -144,6 +144,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         _activity.value = list
                         activityFromCache = fromCache
                         checkArrivals()
+                        // En direct tant que l'appli tourne (même en arrière-plan).
+                        if (!fromCache) AddNotifications.check(getApplication(), code, userName, list)
                     }
                 }
                 launch { repo.membersFlow(code).collect { _members.value = it } }

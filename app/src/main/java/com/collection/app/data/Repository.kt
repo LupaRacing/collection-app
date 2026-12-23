@@ -106,17 +106,22 @@ class Repository {
             .limit(limit)
             .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, _ ->
                 if (snap == null) return@addSnapshotListener
-                trySend(snap.documents.map {
-                    Activity(
-                        id = it.id,
-                        who = it.getString("who") ?: "",
-                        text = it.getString("text") ?: "",
-                        at = it.getTimestamp("at", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate(),
-                    )
-                } to snap.metadata.isFromCache)
+                trySend(snap.documents.map { it.toActivity() } to snap.metadata.isFromCache)
             }
         awaitClose { reg.remove() }
     }
+
+    /** Dernières activités lues sur le serveur (pour les notifications, appli fermée). */
+    suspend fun recentActivity(code: String): List<Activity> =
+        col(code).collection("activity").orderBy("at", Query.Direction.DESCENDING).limit(30)
+            .get(com.google.firebase.firestore.Source.SERVER).await().documents.map { it.toActivity() }
+
+    private fun com.google.firebase.firestore.DocumentSnapshot.toActivity() = Activity(
+        id = id,
+        who = getString("who") ?: "",
+        text = getString("text") ?: "",
+        at = getTimestamp("at", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate(),
+    )
 
     /** Nom donné à la collection par le groupe (vide tant que personne ne l'a choisi). */
     fun collectionNameFlow(code: String): Flow<String> = callbackFlow {
