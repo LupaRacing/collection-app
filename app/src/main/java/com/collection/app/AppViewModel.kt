@@ -16,6 +16,7 @@ import com.collection.app.data.Section
 import com.collection.app.data.Series
 import com.collection.app.data.Covers
 import com.collection.app.data.Book
+import com.collection.app.data.Isbn
 import com.collection.app.data.volumeOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -220,6 +221,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Rayon affiché dans l'onglet Livres (choisi depuis l'étagère de l'accueil). */
     var booksSection by mutableStateOf(Section.BECASSINE)
+
+    /**
+     * Volume d'une collection qui correspond au code-barres scanné : par ISBN, sinon par le titre
+     * trouvé en ligne. Renvoie aussi ce titre, pour le message quand le livre n'est dans aucune collection.
+     */
+    suspend fun findByIsbn(barcode: String): Pair<Pair<Section, Book>?, String?> {
+        val isbn = Isbn.to13(barcode) ?: return null to null
+        val books = catalog.sections.filter { it.isBooks }.flatMap { s -> catalog.books(s).map { s to it } }
+        books.firstOrNull { Isbn.to13(it.second.isbn) == isbn }?.let { return it to it.second.title }
+        val (title, num) = Covers.lookupIsbn(isbn) ?: return null to null
+        return Isbn.match(title, num, books) to title
+    }
+
+    /** Ce qui manque dans [sections], en texte à envoyer (SMS, WhatsApp…). */
+    fun missingText(sections: List<Section>): String {
+        val state = state.value
+        val blocks = sections.map { s ->
+            val owned = state[s.key].orEmpty()
+            val lines = when (s) {
+                Section.COURANTES -> catalog.countries.mapNotNull { c ->
+                    val years = catalog.courantesYears(c).filter { owned[catalog.courantesId(c, it)]?.owned != true }
+                    if (years.isEmpty()) null else "${c.name} : ${years.joinToString(", ")}"
+                }
+                Section.COMMEMO -> catalog.commemos.filter { owned[it.id]?.owned != true }.map { "${it.country} ${it.year} – ${it.theme}" }
+                else -> catalog.books(s).filter { owned[it.id]?.owned != true }.map { (it.num?.let { n -> "$n. " } ?: "") + it.title }
+            }
+            val n = catalog.ids(s).size - ownedCount(state, s)
+            "📚 ${s.label}" + if (lines.isEmpty()) "\nComplet !" else " ($n manquant${if (n > 1) "s" else ""})\n" + lines.joinToString("\n") { "• $it" }
+        }
+        return "Ce qu'il me manque :\n\n" + blocks.joinToString("\n\n")
+    }
 
     fun addSeries(series: Series) {
         val c = code ?: return

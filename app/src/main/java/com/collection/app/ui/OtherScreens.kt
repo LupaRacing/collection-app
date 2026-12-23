@@ -1,5 +1,13 @@
 package com.collection.app.ui
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import androidx.compose.material.icons.materialIcon
+import androidx.compose.material.icons.materialPath
+
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +123,31 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
     }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var lookingUp by remember { mutableStateOf(false) }
+    var scanMessage by remember { mutableStateOf<String?>(null) }
+    fun scanBook() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13).build()
+        GmsBarcodeScanning.getClient(context, options).startScan()
+            .addOnSuccessListener { code ->
+                lookingUp = true
+                scope.launch {
+                    val (hit, title) = vm.findByIsbn(code.rawValue.orEmpty())
+                    lookingUp = false
+                    if (hit != null) {
+                        vm.booksSection = hit.first
+                        onOpen(OpenItem(hit.first, hit.second.id))
+                    } else {
+                        scanMessage = if (title != null) {
+                            "« $title » n'est dans aucune de vos collections.\n\nAjoutez sa série avec la recherche de l'accueil, ou ce volume avec le bouton +."
+                        } else {
+                            "Ce code-barres n'a été trouvé nulle part (ou il n'y a pas de connexion internet)."
+                        }
+                    }
+                }
+            }
+            .addOnFailureListener { scanMessage = "Le scanner n'a pas pu s'ouvrir : ${it.localizedMessage}" }
+    }
     var completing by remember { mutableStateOf<List<CoverTarget>>(emptyList()) }
     // Sans couverture : ni choisie, ni livrée avec l'appli, ni trouvée en ligne.
     val missingCovers = vm.catalog.books(section).filter { b ->
@@ -134,6 +167,13 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                         Box(Modifier.weight(1f)) {
                             OwnedFilterChips(filter, { filter = it }, listOf("Tous", "Possédés", "Manquants"))
                         }
+                        androidx.compose.material3.FilledTonalIconButton(
+                            onClick = { scanBook() },
+                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = lib.leather,
+                                contentColor = lib.goldBright,
+                            ),
+                        ) { Icon(BarcodeIcon, "Scanner le code-barres d'un livre") }
                         androidx.compose.material3.FilledTonalIconButton(
                             onClick = { addingVolume = true },
                             colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
@@ -198,6 +238,25 @@ fun BooksScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
                 TextButton(onClick = { confirmRemove = false; vm.removeSeries(series) }) { Text("Retirer", color = lib.accent) }
             },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler", color = lib.inkSoft) } },
+        )
+    }
+
+    if (lookingUp) {
+        AlertDialog(
+            onDismissRequest = {},
+            containerColor = lib.card,
+            title = { Text("Recherche du livre…") },
+            text = { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth(), color = lib.accent) },
+            confirmButton = {},
+        )
+    }
+    scanMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { scanMessage = null },
+            containerColor = lib.card,
+            title = { Text("Livre scanné") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = { scanMessage = null }) { Text("OK", color = lib.accent) } },
         )
     }
 
@@ -268,6 +327,47 @@ fun MissingScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
     val terms = query.searchKey().split(' ').filter { it.isNotBlank() }
     fun matches(text: String) = terms.all { text.searchKey().contains(it) }
     val bookSpine = sectionColor(shown)
+    val context = LocalContext.current
+    var sharing by remember { mutableStateOf<Set<Section>?>(null) } // collections cochées pour le partage
+
+    sharing?.let { chosen ->
+        AlertDialog(
+            onDismissRequest = { sharing = null },
+            containerColor = lib.card,
+            title = { Text("Partager les manquants") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = { sharing = if (chosen.size == sections.size) emptySet() else sections.toSet() }) {
+                        Text(if (chosen.size == sections.size) "Tout décocher" else "Tout cocher", color = lib.accent)
+                    }
+                    sections.forEach { s ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { sharing = if (s in chosen) chosen - s else chosen + s },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = s in chosen, onCheckedChange = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("${s.label} (${c.ids(s).size - vm.ownedCount(state, s)})", color = lib.ink)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = chosen.isNotEmpty(),
+                    onClick = {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, vm.missingText(sections.filter { it in chosen }))
+                        }
+                        context.startActivity(Intent.createChooser(send, "Partager les manquants"))
+                        sharing = null
+                    },
+                ) { Text("Partager", color = lib.accent) }
+            },
+            dismissButton = { TextButton(onClick = { sharing = null }) { Text("Annuler", color = lib.inkSoft) } },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         LibraryTabs(
@@ -277,7 +377,12 @@ fun MissingScreen(vm: AppViewModel, onOpen: (OpenItem) -> Unit) {
         ) { tab = it }
         LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
-                SearchField(query, { query = it }, "Rechercher…", Modifier.padding(16.dp))
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SearchField(query, { query = it }, "Rechercher…", Modifier.weight(1f))
+                    androidx.compose.material3.IconButton(onClick = { sharing = setOf(section) }) {
+                        Icon(Icons.Default.Share, "Partager la liste des manquants", tint = lib.accent)
+                    }
+                }
             }
             when (section) {
                 Section.COURANTES -> {
@@ -501,6 +606,15 @@ private fun CollectionNameCard(vm: AppViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Enregistrer le nom") }
             }
+        }
+    }
+}
+
+/** Code-barres (pas d'icône de ce genre dans material-icons-core). */
+private val BarcodeIcon = materialIcon("Barcode") {
+    materialPath {
+        listOf(2f to 2f, 5f to 1f, 7f to 2f, 10f to 1f, 12f to 3f, 16f to 1f, 18f to 1f, 20f to 2f).forEach { (x, w) ->
+            moveTo(x, 4f); horizontalLineToRelative(w); verticalLineToRelative(16f); horizontalLineToRelative(-w); close()
         }
     }
 }

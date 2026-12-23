@@ -66,6 +66,12 @@ object Bnf {
             .map { it.isbn }.distinct().take(3)
     }
 
+    /** Titre et numéro du livre au code-barres scanné (notice cherchée en ISBN-13 et ISBN-10). */
+    fun byIsbn(isbn13: String): Pair<String, Int?>? {
+        val cql = listOfNotNull(isbn13, Isbn.to10(isbn13)).joinToString(" or ") { "bib.isbn adj \"$it\"" }
+        return fetch(cql, 1, pageSize = 3).first.firstOrNull()?.let { it.title to it.num }
+    }
+
     /** Une édition par titre : celle qui a un numéro, sinon la plus ancienne ; ISBN de la plus récente qui en a un. */
     private fun volumes(recs: List<Record>): List<Book> =
         recs.groupBy { Covers.words(it.title) }.values

@@ -17,8 +17,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Le versionCode sert de numéro de release GitHub (tag "v21"…) pour la mise à jour auto.
-        versionCode = 33
-        versionName = "2.6"
+        versionCode = 34
+        versionName = "2.7"
 
         // Clé Google Books (couvertures), dans local.properties : googleBooksKey=… (jamais commitée).
         val local = Properties().apply {
@@ -79,4 +79,7 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-auth")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
+    // Scanner de code-barres de Google Play : sans permission caméra, écran fourni par Google.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    testImplementation("junit:junit:4.13.2")
 }

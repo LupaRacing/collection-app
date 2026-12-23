@@ -61,8 +61,15 @@ object Covers {
      * Vignette Google Books pour la requête [q] ; si [title] est donné, le titre doit correspondre.
      * La clé est limitée à l'appli dans la console Google : on envoie donc son nom et son empreinte.
      */
-    private fun googleBooks(q: String, title: String?): String? {
-        if (BuildConfig.GOOGLE_BOOKS_KEY.isBlank()) return null
+    private fun googleBooks(q: String, title: String?): String? =
+        googleBooksVolumes(q)
+            .filter { title == null || words(it.optString("title")) == words(title) }
+            .firstNotNullOfOrNull { it.optJSONObject("imageLinks")?.optString("thumbnail")?.takeIf { t -> t.isNotBlank() } }
+            ?.replace("http://", "https://")?.replace("&edge=curl", "")
+
+    /** Fiches « volumeInfo » de Google Books ; vide sans clé ou en cas d'erreur. */
+    private fun googleBooksVolumes(q: String): List<JSONObject> {
+        if (BuildConfig.GOOGLE_BOOKS_KEY.isBlank()) return emptyList()
         return runCatching {
             val conn = (URL("https://www.googleapis.com/books/v1/volumes?maxResults=5&q=${enc(q)}&key=${BuildConfig.GOOGLE_BOOKS_KEY}")
                 .openConnection() as HttpURLConnection).apply {
@@ -71,13 +78,21 @@ object Covers {
                 setRequestProperty("X-Android-Package", "com.collection.app")
                 setRequestProperty("X-Android-Cert", "9898FE188006D9C425049BFFEC59132E54F720CF")
             }
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-            val items = JSONObject(conn.inputStream.use { it.readBytes().decodeToString() }).optJSONArray("items") ?: return null
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return emptyList()
+            val items = JSONObject(conn.inputStream.use { it.readBytes().decodeToString() }).optJSONArray("items") ?: return emptyList()
             items.objects().map { it.getJSONObject("volumeInfo") }
-                .filter { title == null || words(it.optString("title")) == words(title) }
-                .firstNotNullOfOrNull { it.optJSONObject("imageLinks")?.optString("thumbnail")?.takeIf { t -> t.isNotBlank() } }
-                ?.replace("http://", "https://")?.replace("&edge=curl", "")
-        }.getOrNull()
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Titre (et numéro si connu) du livre d'un code-barres : BnF d'abord (éditions françaises),
+     * puis Google Books, puis Open Library. Null si personne ne le connaît.
+     */
+    suspend fun lookupIsbn(isbn13: String): Pair<String, Int?>? = withContext(Dispatchers.IO) {
+        runCatching { Bnf.byIsbn(isbn13) }.getOrNull()
+            ?: googleBooksVolumes("isbn:$isbn13").firstOrNull()?.optString("title")?.takeIf { it.isNotBlank() }?.let { it to null }
+            ?: runCatching { json("https://openlibrary.org/isbn/$isbn13.json").optString("title") }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { it to null }
     }
 
     private fun firstCover(edition: JSONObject) = edition.optJSONArray("covers")?.optLong(0) ?: 0L
